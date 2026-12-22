@@ -5,7 +5,7 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "dev": "nodemon src/index.js",
+    "dev": "NODE_OPTIONS=\"--require ./scripts/ipv4-first.cjs\" nodemon src/index.js",
     "start": "node src/index.js",
     "seed": "node prisma/seed.js"
   },
