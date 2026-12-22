@@ -243,6 +243,9 @@ export const updateReferral = async (req, res, next) => {
       .map((m) => ({
         drugName: String(m?.drugName || "").trim(),
         quantityRequested: parseInt(m?.quantityRequested),
+        dosage: m?.dosage ? String(m.dosage).trim().slice(0, 60) : null,
+        frequency: m?.frequency ? String(m.frequency).trim().slice(0, 60) : null,
+        duration: m?.duration ? String(m.duration).trim().slice(0, 60) : null,
         notes: m?.notes ? String(m.notes).trim().slice(0, 200) : null,
       }))
       .filter((m) => m.drugName && m.quantityRequested > 0);
@@ -390,6 +393,167 @@ export const updateReferral = async (req, res, next) => {
       return res
         .status(err.statusCode)
         .json({ success: false, message: err.message });
+    next(err);
+  }
+};
+
+// GET /api/referrals/funnel?days=30 — "Referred vs Arrived" for the DHO
+//
+// The whole point of the closed loop: how many people we sent to a facility
+// actually turned up, and how many were treated before we closed the file.
+export const getReferralFunnel = async (req, res, next) => {
+  try {
+    const days = Math.min(Math.max(parseInt(req.query.days) || 30, 7), 365);
+    const now = new Date();
+    const since = new Date(now.getTime() - days * 864e5);
+
+    const villageScope = buildVillageScope(req.user);
+    const hasScope = Object.keys(villageScope).length > 0;
+    const scope = hasScope
+      ? { member: { household: { village: villageScope } } }
+      : {};
+
+    // Same deadline rule the escalation job applies — see referralEscalation.js
+    const pastDeadline = (urgency, hours) => ({
+      dueBy: null,
+      urgency,
+      createdAt: { lt: new Date(now.getTime() - hours * 3600e3) },
+    });
+
+    const [
+      statusGroups,
+      cohort,
+      arrivedCohort,
+      overdueNow,
+      byFacilityGroup,
+    ] = await Promise.all([
+      prisma.referral.groupBy({
+        by: ["status"],
+        where: { createdAt: { gte: since }, ...scope },
+        _count: { _all: true },
+      }),
+      prisma.referral.count({
+        where: { createdAt: { gte: since }, ...scope },
+      }),
+      prisma.referral.findMany({
+        where: {
+          createdAt: { gte: since },
+          arrivedAt: { not: null },
+          ...scope,
+        },
+        select: {
+          createdAt: true,
+          arrivedAt: true,
+          treatedAt: true,
+          destinationFacilityId: true,
+        },
+      }),
+      prisma.referral.count({
+        where: {
+          OR: [
+            { status: "OVERDUE" },
+            { status: "PENDING", dueBy: { lt: now } },
+            { status: "PENDING", ...pastDeadline("EMERGENCY", 6) },
+            { status: "PENDING", ...pastDeadline("URGENT", 24) },
+            { status: "PENDING", ...pastDeadline("ROUTINE", 72) },
+          ],
+          ...scope,
+        },
+      }),
+      prisma.referral.groupBy({
+        by: ["destinationFacilityId"],
+        where: { createdAt: { gte: since }, ...scope },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const counts = Object.fromEntries(
+      statusGroups.map((g) => [g.status, g._count._all]),
+    );
+
+    const arrived = arrivedCohort.length;
+    const treated = arrivedCohort.filter((r) => r.treatedAt).length;
+
+    // Median hours from "CHW sends" to "patient walks in" — the number that
+    // tells a DHO whether the link is fast enough to save lives
+    const hours = arrivedCohort
+      .map(
+        (r) =>
+          (new Date(r.arrivedAt).getTime() -
+            new Date(r.createdAt).getTime()) /
+          3600e3,
+      )
+      .sort((a, b) => a - b);
+    const medianHoursToArrival = hours.length
+      ? hours.length % 2
+        ? hours[(hours.length - 1) / 2]
+        : (hours[hours.length / 2 - 1] + hours[hours.length / 2]) / 2
+      : null;
+
+    const facilityIds = [
+      ...new Set(
+        byFacilityGroup.map((g) => g.destinationFacilityId).filter(Boolean),
+      ),
+    ];
+    const facilities = facilityIds.length
+      ? await prisma.facility.findMany({
+          where: { id: { in: facilityIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const nameById = Object.fromEntries(facilities.map((f) => [f.id, f.name]));
+    // Count arrivals in JS so referrals with no destination facility (a real
+    // possibility) are still attributed rather than silently dropped
+    const arrivedCountById = {};
+    for (const r of arrivedCohort) {
+      const key = r.destinationFacilityId ?? "__none__";
+      arrivedCountById[key] = (arrivedCountById[key] || 0) + 1;
+    }
+
+    const byFacility = byFacilityGroup
+      .map((g) => {
+        const id = g.destinationFacilityId;
+        const key = id ?? "__none__";
+        const referred = g._count._all;
+        const gotThere = arrivedCountById[key] || 0;
+        return {
+          facilityId: id,
+          facility: id
+            ? nameById[id] || "Unknown facility"
+            : "Not specified",
+          referred,
+          arrived: gotThere,
+          arrivalRate: referred ? Math.round((gotThere / referred) * 100) : 0,
+        };
+      })
+      .sort((a, b) => b.referred - a.referred);
+
+    const pct = (num, den) => (den ? Math.round((num / den) * 100) : 0);
+
+    res.json({
+      success: true,
+      data: {
+        periodDays: days,
+        counts,
+        overdueNow,
+        funnel: {
+          referred: cohort,
+          arrived,
+          treated,
+          missed: counts.MISSED || 0,
+        },
+        rates: {
+          arrivalRate: pct(arrived, cohort),
+          treatmentRate: pct(treated, cohort),
+        },
+        medianHoursToArrival:
+          medianHoursToArrival == null
+            ? null
+            : Math.round(medianHoursToArrival * 10) / 10,
+        byFacility,
+      },
+    });
+  } catch (err) {
     next(err);
   }
 };

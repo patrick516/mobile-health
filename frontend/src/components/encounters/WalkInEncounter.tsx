@@ -3,7 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X, Plus, Send } from "lucide-react";
 import api from "../../services/api";
 
-type MedRow = { drugName: string; quantity: string; dosage: string };
+type MedRow = {
+  drugName: string;
+  quantity: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+};
 
 type Props = {
   open: boolean;
@@ -20,7 +26,7 @@ export default function WalkInEncounter({ open, onClose }: Props) {
   const [symptoms, setSymptoms] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [meds, setMeds] = useState<MedRow[]>([
-    { drugName: "", quantity: "", dosage: "" },
+    { drugName: "", quantity: "", dosage: "", frequency: "", duration: "" },
   ]);
   const [error, setError] = useState("");
 
@@ -49,7 +55,9 @@ export default function WalkInEncounter({ open, onClose }: Props) {
     setPatientAge("");
     setSymptoms("");
     setDiagnosis("");
-    setMeds([{ drugName: "", quantity: "", dosage: "" }]);
+    setMeds([
+      { drugName: "", quantity: "", dosage: "", frequency: "", duration: "" },
+    ]);
     setError("");
   };
 
@@ -66,17 +74,33 @@ export default function WalkInEncounter({ open, onClose }: Props) {
     const items: {
       drugName: string;
       quantityRequested: number;
+      dosage?: string;
+      frequency?: string;
+      duration?: string;
       notes?: string;
     }[] = [];
     for (const m of meds) {
-      if (!m.drugName && !m.quantity && !m.dosage) continue; // empty row
+      if (
+        !m.drugName &&
+        !m.quantity &&
+        !m.dosage &&
+        !m.frequency &&
+        !m.duration
+      )
+        continue; // empty row
       const qty = parseInt(m.quantity);
       if (!m.drugName || !(qty > 0))
         return setError("Choose a drug and enter a quantity for each row.");
       items.push({
         drugName: m.drugName,
         quantityRequested: qty,
-        ...(m.dosage.trim() ? { notes: m.dosage.trim() } : {}),
+        ...(m.dosage.trim() ? { dosage: m.dosage.trim() } : {}),
+        ...(m.frequency.trim() ? { frequency: m.frequency.trim() } : {}),
+        ...(m.duration.trim() ? { duration: m.duration.trim() } : {}),
+        // legacy free-text fallback if only the single line was filled
+        ...(m.dosage.trim() && !m.frequency.trim() && !m.duration.trim()
+          ? { notes: m.dosage.trim() }
+          : {}),
       });
     }
     if (items.length === 0)
@@ -187,7 +211,13 @@ export default function WalkInEncounter({ open, onClose }: Props) {
               onClick={() =>
                 setMeds((prev) => [
                   ...prev,
-                  { drugName: "", quantity: "", dosage: "" },
+                  {
+                    drugName: "",
+                    quantity: "",
+                    dosage: "",
+                    frequency: "",
+                    duration: "",
+                  },
                 ])
               }
             >
@@ -233,12 +263,26 @@ export default function WalkInEncounter({ open, onClose }: Props) {
                   ×
                 </button>
               </div>
-              <input
-                className="input text-sm"
-                placeholder="Dosage, e.g. 1 tablet twice daily for 3 days"
-                value={m.dosage}
-                onChange={(e) => updateMed(i, "dosage", e.target.value)}
-              />
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  className="input text-sm"
+                  placeholder="Dose, e.g. 1 tab"
+                  value={m.dosage}
+                  onChange={(e) => updateMed(i, "dosage", e.target.value)}
+                />
+                <input
+                  className="input text-sm"
+                  placeholder="e.g. 2×/day"
+                  value={m.frequency}
+                  onChange={(e) => updateMed(i, "frequency", e.target.value)}
+                />
+                <input
+                  className="input text-sm"
+                  placeholder="e.g. 3 days"
+                  value={m.duration}
+                  onChange={(e) => updateMed(i, "duration", e.target.value)}
+                />
+              </div>
             </div>
           ))}
         </div>

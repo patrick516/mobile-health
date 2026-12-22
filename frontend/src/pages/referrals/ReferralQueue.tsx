@@ -77,7 +77,13 @@ export default function ReferralQueue() {
   // Medication the nurse prescribes when the patient arrives (or while
   // still ARRIVED) — it lands in the pharmacist queue immediately
   const [meds, setMeds] = useState<
-    { drugName: string; quantity: string; dosage: string }[]
+    {
+      drugName: string;
+      quantity: string;
+      dosage: string;
+      frequency: string;
+      duration: string;
+    }[]
   >([]);
 
   // In-date stock at the nurse's facility (the same list the pharmacist dispenses from)
@@ -106,7 +112,7 @@ export default function ReferralQueue() {
   // Change one field of one medication row
   const updateMed = (
     index: number,
-    field: "drugName" | "quantity" | "dosage",
+    field: "drugName" | "quantity" | "dosage" | "frequency" | "duration",
     value: string,
   ) =>
     setMeds((prev) =>
@@ -173,12 +179,22 @@ export default function ReferralQueue() {
     const medications: {
       drugName: string;
       quantityRequested: number;
+      dosage?: string;
+      frequency?: string;
+      duration?: string;
       notes?: string;
     }[] = [];
 
     if (status === "ARRIVED" || status === "TREATED") {
       for (const m of meds) {
-        if (!m.drugName && !m.quantity) continue; // empty row, ignore
+        if (
+          !m.drugName &&
+          !m.quantity &&
+          !m.dosage &&
+          !m.frequency &&
+          !m.duration
+        )
+          continue; // empty row, ignore
         const qty = parseInt(m.quantity);
         if (!m.drugName || !(qty > 0)) {
           await alert({
@@ -200,7 +216,12 @@ export default function ReferralQueue() {
         medications.push({
           drugName: m.drugName,
           quantityRequested: qty,
-          ...(m.dosage.trim() ? { notes: m.dosage.trim() } : {}),
+          ...(m.dosage.trim() ? { dosage: m.dosage.trim() } : {}),
+          ...(m.frequency.trim() ? { frequency: m.frequency.trim() } : {}),
+          ...(m.duration.trim() ? { duration: m.duration.trim() } : {}),
+          ...(m.dosage.trim() && !m.frequency.trim() && !m.duration.trim()
+            ? { notes: m.dosage.trim() }
+            : {}),
         });
       }
     }
@@ -576,7 +597,13 @@ export default function ReferralQueue() {
                                 onClick={() =>
                                   setMeds((prev) => [
                                     ...prev,
-                                    { drugName: "", quantity: "", dosage: "" },
+                                    {
+                                      drugName: "",
+                                      quantity: "",
+                                      dosage: "",
+                                      frequency: "",
+                                      duration: "",
+                                    },
                                   ])
                                 }
                               >
@@ -637,14 +664,32 @@ export default function ReferralQueue() {
                                     ×
                                   </button>
                                 </div>
-                                <input
-                                  className="input text-sm"
-                                  placeholder="Dosage, e.g. 2 tablets twice daily"
-                                  value={m.dosage}
-                                  onChange={(e) =>
-                                    updateMed(i, "dosage", e.target.value)
-                                  }
-                                />
+                                <div className="grid grid-cols-3 gap-2">
+                                  <input
+                                    className="input text-sm"
+                                    placeholder="Dose, e.g. 1 tab"
+                                    value={m.dosage}
+                                    onChange={(e) =>
+                                      updateMed(i, "dosage", e.target.value)
+                                    }
+                                  />
+                                  <input
+                                    className="input text-sm"
+                                    placeholder="e.g. 2×/day"
+                                    value={m.frequency}
+                                    onChange={(e) =>
+                                      updateMed(i, "frequency", e.target.value)
+                                    }
+                                  />
+                                  <input
+                                    className="input text-sm"
+                                    placeholder="e.g. 3 days"
+                                    value={m.duration}
+                                    onChange={(e) =>
+                                      updateMed(i, "duration", e.target.value)
+                                    }
+                                  />
+                                </div>
                               </div>
                             ))}
                           </div>

@@ -319,8 +319,16 @@ export const createRequest = async (req, res, next) => {
         .status(403)
         .json({ success: false, message: "No facility assigned." });
 
-    const { patientName, patientAge, diagnosis, referralId, notes, items } =
-      req.body;
+    const {
+      patientName,
+      patientAge,
+      diagnosis,
+      referralId,
+      memberId,
+      visitId,
+      notes,
+      items,
+    } = req.body;
 
     if (!patientName || !items || items.length === 0)
       return res.status(400).json({
@@ -335,12 +343,18 @@ export const createRequest = async (req, res, next) => {
         patientAge: patientAge ? parseInt(patientAge) : null,
         diagnosis: diagnosis || null,
         referralId: referralId || null,
+        memberId: memberId || null,
+        visitId: visitId || null,
         requestedById: req.user.id,
+        prescribedAt: new Date(),
         notes: notes || null,
         items: {
           create: items.map((item) => ({
             drugName: item.drugName,
             quantityRequested: parseInt(item.quantityRequested),
+            dosage: item.dosage || null,
+            frequency: item.frequency || null,
+            duration: item.duration || null,
             notes: item.notes || null,
           })),
         },
@@ -349,6 +363,52 @@ export const createRequest = async (req, res, next) => {
     });
 
     res.status(201).json({ success: true, data: request });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// PATCH /api/pharmacy/requests/:id/reject — pharmacist declines a prescription
+// (wrong drug, no stock, contraindication) and sends it back to the prescriber.
+export const rejectRequest = async (req, res, next) => {
+  try {
+    const facilityId = req.user.facility?.id;
+    if (!facilityId)
+      return res
+        .status(403)
+        .json({ success: false, message: "No facility assigned." });
+
+    const { reason } = req.body;
+    if (!reason || !reason.trim())
+      return res.status(400).json({
+        success: false,
+        message: "A reason is required so the prescriber can act on it.",
+      });
+
+    const existing = await prisma.pharmacyRequest.findFirst({
+      where: { id: req.params.id, facilityId },
+    });
+    if (!existing)
+      return res
+        .status(404)
+        .json({ success: false, message: "Prescription not found." });
+    if (existing.status === "FULFILLED")
+      return res.status(409).json({
+        success: false,
+        message: "Already fulfilled — cannot reject.",
+      });
+
+    const updated = await prisma.pharmacyRequest.update({
+      where: { id: req.params.id },
+      data: {
+        status: "REJECTED",
+        rejectedAt: new Date(),
+        rejectReason: reason.trim(),
+        fulfilledById: req.user.id,
+      },
+    });
+
+    res.json({ success: true, data: updated });
   } catch (err) {
     next(err);
   }
@@ -493,6 +553,10 @@ export const fulfillRequest = async (req, res, next) => {
               quantityBefore: batch.quantityRemaining,
               quantityAfter: newQty,
               patientName: request.patientName,
+              patientId: request.memberId || null,
+              memberId: request.memberId || null,
+              visitId: request.visitId || null,
+              referralId: request.referralId || null,
               requestId: request.id,
               performedById: req.user.id,
             },
@@ -599,6 +663,201 @@ export const getAlerts = async (req, res, next) => {
       data: {
         expiring: expiringBatches,
         lowStock,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/pharmacy/analytics — the numbers a DHO asks for
+// Covers the whole staged flow: prescribed → fulfilled, dispensing volume,
+// top drugs, stock health and expiry losses.
+export const getAnalytics = async (req, res, next) => {
+  try {
+    const facilityId = req.user.facility?.id;
+    if (!facilityId)
+      return res
+        .status(403)
+        .json({ success: false, message: "No facility assigned." });
+
+    const days = Math.min(Math.max(parseInt(req.query.days) || 30, 7), 180);
+    const since = new Date();
+    since.setDate(since.getDate() - days);
+
+    const [
+      requestsInRange,
+      fulfilledInRange,
+      outTransactions,
+      statusCounts,
+      batches,
+      expiringSoon,
+      expired,
+      lowStock,
+    ] = await Promise.all([
+      prisma.pharmacyRequest.count({
+        where: { facilityId, createdAt: { gte: since } },
+      }),
+      prisma.pharmacyRequest.findMany({
+        where: {
+          facilityId,
+          status: { in: ["FULFILLED", "PARTIALLY_FULFILLED"] },
+          fulfilledAt: { gte: since },
+        },
+        select: { prescribedAt: true, fulfilledAt: true, status: true },
+      }),
+      prisma.drugTransaction.findMany({
+        where: {
+          facilityId,
+          transactionType: "OUT",
+          createdAt: { gte: since },
+        },
+        select: {
+          quantity: true,
+          createdAt: true,
+          batch: { select: { drugName: true, unit: true } },
+        },
+      }),
+      prisma.pharmacyRequest.groupBy({
+        by: ["status"],
+        where: { facilityId, createdAt: { gte: since } },
+        _count: { _all: true },
+      }),
+      prisma.drugBatch.findMany({
+        where: { facilityId, status: "ACTIVE" },
+        select: { quantityRemaining: true, expiryDate: true },
+      }),
+      prisma.drugBatch.findMany({
+        where: {
+          facilityId,
+          status: "ACTIVE",
+          expiryDate: { gt: new Date(), lte: new Date(Date.now() + 30 * 864e5) },
+        },
+        select: { id: true, drugName: true, batchNumber: true, quantityRemaining: true, expiryDate: true },
+        orderBy: { expiryDate: "asc" },
+        take: 20,
+      }),
+      prisma.drugBatch.findMany({
+        where: {
+          facilityId,
+          status: "ACTIVE",
+          expiryDate: { lte: new Date() },
+        },
+        select: { id: true, drugName: true, batchNumber: true, quantityRemaining: true, expiryDate: true },
+        orderBy: { expiryDate: "asc" },
+        take: 20,
+      }),
+      prisma.$queryRaw`
+        SELECT drug_name, batch_number, quantity_remaining, reorder_point, expiry_date
+        FROM drug_batches
+        WHERE facility_id = ${facilityId}
+          AND status = 'ACTIVE'
+          AND quantity_remaining <= reorder_point
+          AND expiry_date > NOW()
+        ORDER BY quantity_remaining ASC
+        LIMIT 20
+      `,
+    ]);
+
+    // Prescription fill rate
+    const fillRate = requestsInRange > 0 ? fulfilledInRange.length / requestsInRange : 0;
+
+    // Turnaround: prescribed → fulfilled (hours)
+    const turnarounds = fulfilledInRange
+      .filter((r) => r.prescribedAt && r.fulfilledAt)
+      .map(
+        (r) =>
+          (new Date(r.fulfilledAt) - new Date(r.prescribedAt)) /
+          (1000 * 60 * 60),
+      );
+    const avgTurnaroundHours = turnarounds.length
+      ? Math.round((turnarounds.reduce((a, b) => a + b, 0) / turnarounds.length) * 10) / 10
+      : null;
+
+    // Units dispensed per day
+    const perDay = {};
+    for (let i = 0; i < days; i++) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      perDay[d.toISOString().slice(0, 10)] = 0;
+    }
+    outTransactions.forEach((tx) => {
+      const key = new Date(tx.createdAt).toISOString().slice(0, 10);
+      if (key in perDay) perDay[key] += tx.quantity;
+    });
+    const daily = Object.entries(perDay)
+      .map(([date, units]) => ({ date, units }))
+      .reverse();
+
+    // Top drugs by units dispensed
+    const byDrug = {};
+    outTransactions.forEach((tx) => {
+      const name = tx.batch?.drugName || "Unknown";
+      byDrug[name] = (byDrug[name] || 0) + tx.quantity;
+    });
+    const topDrugs = Object.entries(byDrug)
+      .map(([name, units]) => ({ name, units }))
+      .sort((a, b) => b.units - a.units)
+      .slice(0, 10);
+
+    // Stock health
+    const activeUnits = batches.reduce((sum, b) => sum + b.quantityRemaining, 0);
+    const expiringUnits = expiringSoon.reduce((s, b) => s + b.quantityRemaining, 0);
+    const expiredUnits = expired.reduce((s, b) => s + b.quantityRemaining, 0);
+
+    // Wastage: units in batches already past expiry
+    res.json({
+      success: true,
+      data: {
+        periodDays: days,
+        prescriptions: {
+          created: requestsInRange,
+          fulfilled: fulfilledInRange.length,
+          fillRate: Math.round(fillRate * 1000) / 10,
+          avgTurnaroundHours,
+          byStatus: statusCounts.map((s) => ({
+            status: s.status,
+            count: s._count._all,
+          })),
+        },
+        dispensing: {
+          totalUnits: outTransactions.reduce((s, t) => s + t.quantity, 0),
+          transactions: outTransactions.length,
+          daily,
+          topDrugs,
+        },
+        stock: {
+          activeBatches: batches.length,
+          activeUnits,
+          lowStockCount: Array.isArray(lowStock) ? lowStock.length : 0,
+          lowStock: Array.isArray(lowStock)
+            ? lowStock.map((b) => ({
+                drugName: b.drug_name,
+                batchNumber: b.batch_number,
+                quantityRemaining: Number(b.quantity_remaining),
+                reorderPoint: Number(b.reorder_point),
+                expiryDate: b.expiry_date,
+              }))
+            : [],
+          expiringSoonCount: expiringSoon.length,
+          expiringSoonUnits: expiringUnits,
+          expiringSoon: expiringSoon.map((b) => ({
+            id: b.id,
+            drugName: b.drugName,
+            batchNumber: b.batchNumber,
+            quantityRemaining: b.quantityRemaining,
+            expiryDate: b.expiryDate,
+          })),
+          expiredCount: expired.length,
+          expiredUnits,
+          expired: expired.map((b) => ({
+            id: b.id,
+            drugName: b.drugName,
+            batchNumber: b.batchNumber,
+            quantityRemaining: b.quantityRemaining,
+            expiryDate: b.expiryDate,
+          })),
+        },
       },
     });
   } catch (err) {

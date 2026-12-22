@@ -224,6 +224,9 @@ export const createVisit = async (req, res, next) => {
       zScoreHfa,
       zScoreWfh,
       growthStatus,
+      triageClass,
+      triageSeverity,
+      triageReason,
     } = req.body;
 
     if (!localId || !memberId || !householdId || !visitedAt || !visitType) {
@@ -272,6 +275,9 @@ export const createVisit = async (req, res, next) => {
         zScoreWfh: zScoreWfh || null,
         growthStatus: growthStatus || null,
         dangerSigns: dangerSigns || null,
+        triageClass: triageClass || null,
+        triageSeverity: triageSeverity || null,
+        triageReason: triageReason || null,
         referralNeeded: referralNeeded || false,
         gpsLat: gpsLat || null,
         gpsLng: gpsLng || null,

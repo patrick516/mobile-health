@@ -520,7 +520,7 @@ export default function AddReferralScreen() {
               // ── Search mode ──
               searchResults.length === 0 ? (
                 <Text style={styles.emptyListText}>
-                  No matches for "{patientQuery}"
+                  No matches for “{patientQuery}”
                 </Text>
               ) : (
                 visibleItems.map((p) => (

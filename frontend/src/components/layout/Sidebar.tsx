@@ -15,6 +15,13 @@ import {
   Tablets,
   Activity,
   Package,
+  ClipboardList,
+  PackagePlus,
+  BarChart3,
+  AlertTriangle,
+  History,
+  Truck,
+  GitBranch,
 } from "lucide-react";
 import { useAuthStore } from "../../store/auth.store";
 import { useQuery } from "@tanstack/react-query";
@@ -32,6 +39,12 @@ const NAV_GROUPS = [
   {
     title: "Clinical Care",
     items: [
+      {
+        to: "/referrals",
+        icon: GitBranch,
+        label: "Patient Flow",
+        roles: ["ADMIN", "DISTRICT_OFFICER", "NURSE"],
+      },
       {
         to: "/households",
         icon: Home,
@@ -62,16 +75,10 @@ const NAV_GROUPS = [
     title: "Pharmacy & Drugs",
     items: [
       {
-        to: "/drugs",
-        icon: FlaskConical,
-        label: "CHW Drug Kits",
-        roles: [
-          "DISTRICT_OFFICER",
-          "NURSE",
-          "PHARMACIST",
-          "ADMIN",
-          "SUPER_ADMIN",
-        ],
+        to: "/pharmacy/requests",
+        icon: ClipboardList,
+        label: "Prescriptions",
+        roles: ["PHARMACIST", "ADMIN", "DISTRICT_OFFICER", "NURSE"],
       },
       {
         to: "/pharmacy",
@@ -84,6 +91,48 @@ const NAV_GROUPS = [
         icon: Package,
         label: "Drug Inventory",
         roles: ["PHARMACIST", "ADMIN", "DISTRICT_OFFICER", "NURSE"],
+      },
+      {
+        to: "/pharmacy/receiving",
+        icon: PackagePlus,
+        label: "Receive Stock",
+        roles: ["PHARMACIST", "ADMIN", "NURSE", "SUPER_ADMIN"],
+      },
+      {
+        to: "/drugs",
+        icon: FlaskConical,
+        label: "CHW Drug Kits",
+        roles: [
+          "DISTRICT_OFFICER",
+          "NURSE",
+          "PHARMACIST",
+          "ADMIN",
+          "SUPER_ADMIN",
+        ],
+      },
+      {
+        to: "/pharmacy/analytics",
+        icon: BarChart3,
+        label: "Pharmacy Analytics",
+        roles: ["PHARMACIST", "ADMIN", "DISTRICT_OFFICER", "NURSE"],
+      },
+      {
+        to: "/pharmacy/alerts",
+        icon: AlertTriangle,
+        label: "Expiry & Low Stock",
+        roles: ["PHARMACIST", "ADMIN", "DISTRICT_OFFICER", "NURSE"],
+      },
+      {
+        to: "/pharmacy/transactions",
+        icon: History,
+        label: "Transaction Log",
+        roles: ["PHARMACIST", "ADMIN", "DISTRICT_OFFICER", "NURSE"],
+      },
+      {
+        to: "/pharmacy/suppliers",
+        icon: Truck,
+        label: "Suppliers",
+        roles: ["PHARMACIST", "ADMIN", "SUPER_ADMIN"],
       },
     ],
   },
@@ -230,7 +279,7 @@ export default function Sidebar() {
                   </span>
 
                   {canSeePharmacy &&
-                    item.to === "/pharmacy" &&
+                    item.to === "/pharmacy/requests" &&
                     pendingCount > 0 && (
                       <span className="ml-auto bg-orange-500 text-white text-[10px] font-bold rounded-full px-1.5 py-0.5">
                         {pendingCount}

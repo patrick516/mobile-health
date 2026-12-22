@@ -49,6 +49,166 @@ function StatCard({ icon: Icon, label, value, color, to }: any) {
   );
 }
 
+/**
+ * The single most important number in community health: of everyone we sent
+ * to a facility, how many actually got there — and how many were treated
+ * before we closed the file.
+ */
+function ReferralFunnelPanel({ data }: { data?: any }) {
+  const referred = data?.funnel?.referred ?? 0;
+  const arrived = data?.funnel?.arrived ?? 0;
+  const treated = data?.funnel?.treated ?? 0;
+  const missed = data?.funnel?.missed ?? 0;
+  const overdue = data?.overdueNow ?? 0;
+  const arrivalRate = data?.rates?.arrivalRate ?? 0;
+  const treatmentRate = data?.rates?.treatmentRate ?? 0;
+  const median = data?.medianHoursToArrival;
+  const byFacility = data?.byFacility ?? [];
+
+  const bar = (n: number, tone: string) => (
+    <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+      <div
+        className={`h-full rounded-full ${tone}`}
+        style={{
+          width: `${referred ? Math.max((n / referred) * 100, n > 0 ? 4 : 0) : 0}%`,
+        }}
+      />
+    </div>
+  );
+
+  const step = (
+    label: string,
+    n: number,
+    pct: number,
+    tone: string,
+    sub: string,
+  ) => (
+    <div className="min-w-0 flex-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+          {label}
+        </span>
+        <span className="text-xs text-gray-400">{pct}%</span>
+      </div>
+      <p className="text-2xl font-bold text-gray-900 mt-0.5">{n}</p>
+      <div className="mt-1.5">{bar(n, tone)}</div>
+      <p className="text-[11px] text-gray-400 mt-1">{sub}</p>
+    </div>
+  );
+
+  const arrow = (
+    <span className="text-gray-300 shrink-0 hidden sm:block" aria-hidden>
+      →
+    </span>
+  );
+
+  return (
+    <div className="card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+        <div>
+          <h2 className="font-bold text-gray-900">
+            Referral tracing — Referred vs Arrived
+          </h2>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Last {data?.periodDays ?? 30} days · every patient a CHW sent to a
+            facility
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {overdue > 0 && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-100">
+              <AlertTriangle size={12} /> {overdue} overdue
+            </span>
+          )}
+          {missed > 0 && (
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-100">
+              {missed} missed
+            </span>
+          )}
+          <Link
+            to="/referrals"
+            className="text-xs font-semibold text-teal-700 hover:underline"
+          >
+            Open queue →
+          </Link>
+        </div>
+      </div>
+
+      {referred === 0 ? (
+        <p className="text-sm text-gray-400 py-6 text-center">
+          No referrals raised in this period.
+        </p>
+      ) : (
+        <>
+          <div className="flex items-stretch gap-3 sm:gap-5">
+            {step("Referred", referred, 100, "bg-gray-300", "sent by a CHW")}
+            {arrow}
+            {step(
+              "Arrived",
+              arrived,
+              arrivalRate,
+              "bg-teal-700",
+              "checked in at the facility",
+            )}
+            {arrow}
+            {step(
+              "Treated",
+              treated,
+              treatmentRate,
+              "bg-teal-900",
+              "treatment recorded",
+            )}
+          </div>
+
+          <div className="mt-5 pt-4 border-t border-gray-100 flex flex-wrap gap-x-8 gap-y-3">
+            <div>
+              <p className="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">
+                Median time to arrival
+              </p>
+              <p className="text-lg font-bold text-gray-900">
+                {median == null ? "—" : `${median} h`}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">
+                Did not arrive
+              </p>
+              <p
+                className={`text-lg font-bold ${referred - arrived > 0 ? "text-red-600" : "text-gray-900"}`}
+              >
+                {referred - arrived}
+              </p>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] uppercase tracking-wide text-gray-400 font-semibold mb-1">
+                By destination facility
+              </p>
+              {byFacility.length === 0 ? (
+                <p className="text-xs text-gray-400">Not specified</p>
+              ) : (
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {byFacility.slice(0, 4).map((f: any) => (
+                    <span
+                      key={f.facilityId || f.facility}
+                      className="text-xs text-gray-600"
+                    >
+                      {f.facility}{" "}
+                      <span className="font-semibold text-gray-900">
+                        {f.arrived}/{f.referred}
+                      </span>{" "}
+                      <span className="text-gray-400">({f.arrivalRate}%)</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function Overview() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
@@ -130,6 +290,15 @@ export default function Overview() {
     refetchInterval: 60000,
   });
   const activeOutbreaks = outbreakData ?? [];
+
+  // Closed-loop referral funnel: Referred → Arrived → Treated
+  const { data: funnel } = useQuery({
+    queryKey: ["referral-funnel"],
+    queryFn: () =>
+      api.get("/referrals/funnel", { params: { days: 30 } }).then((r) => r.data.data),
+    enabled: !isSuperAdmin && !isPharmacist,
+    refetchInterval: 60000,
+  });
 
   // ─────────────────────────────────────────────────────────
   // ── RENDER: SUPER ADMIN DASHBOARD (SYSTEM LEVEL) ──
@@ -423,6 +592,9 @@ export default function Overview() {
           to="/programs"
         />
       </div>
+
+      {/* Closed loop: did the patients we referred actually arrive? */}
+      <ReferralFunnelPanel data={funnel} />
 
       {/* Map + CHW Table */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">

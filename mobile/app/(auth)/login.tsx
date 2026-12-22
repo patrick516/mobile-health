@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -14,13 +14,14 @@ import {
   Modal,
 } from "react-native";
 import { router } from "expo-router";
+import * as Updates from "expo-updates";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
 import NetInfo from "@react-native-community/netinfo";
 import { getDb, initDb } from "../../src/db/schema";
 import { COLORS, SIZES, SHADOWS } from "../../constants/theme";
 import { useAppStore } from "../../src/store";
-import api from "../../src/services/api";
+import api, { API_BASE } from "../../src/services/api";
 
 // ─── Types ───
 interface LockoutRecord {
@@ -89,6 +90,20 @@ export default function LoginScreen() {
     setDebugLogs((prev) => [log, ...prev].slice(0, 50));
   };
 
+  // Tap the footer 3× within 2s to open the Debug Logs modal
+  const footerTaps = useRef<number[]>([]);
+  const handleFooterTap = () => {
+    const now = Date.now();
+    footerTaps.current = [
+      ...footerTaps.current.filter((t) => now - t < 2000),
+      now,
+    ];
+    if (footerTaps.current.length >= 3) {
+      footerTaps.current = [];
+      setDebugVisible(true);
+    }
+  };
+
   // ─── DB init on mount ───
   useEffect(() => {
     const checkDb = async () => {
@@ -137,6 +152,35 @@ export default function LoginScreen() {
     };
 
     checkDb();
+  }, []);
+
+  // ─── Auto-apply OTA updates on mount (no double-restart needed) ───
+  useEffect(() => {
+    const checkUpdate = async () => {
+      try {
+        if (!Updates.isEnabled) {
+          addDebugLog("UPD: expo-updates disabled in this build.");
+          return;
+        }
+        addDebugLog(
+          `UPD: channel=${Updates.channel || "?"} bundle=${(Updates.updateId || "embedded").slice(0, 8)} rv=${Updates.runtimeVersion}`,
+        );
+        const res = await Updates.checkForUpdateAsync();
+        if (res.isAvailable) {
+          addDebugLog("UPD: New update found — downloading...");
+          const fetched = await Updates.fetchUpdateAsync();
+          if (fetched.isNew) {
+            addDebugLog("UPD: Downloaded — reloading into new bundle.");
+            await Updates.reloadAsync();
+          }
+        } else {
+          addDebugLog("UPD: Already on the latest update.");
+        }
+      } catch (error: any) {
+        addDebugLog(`UPD: Check failed — ${error.message}`);
+      }
+    };
+    checkUpdate();
   }, []);
 
   // ─── Live attempt counter ───
@@ -454,6 +498,7 @@ export default function LoginScreen() {
 
   const handleLogin = async () => {
     addDebugLog(`LOGIN: Attempt for ${phone.trim()}`);
+    addDebugLog(`API: ${API_BASE}`);
 
     if (!phone.trim() || !pin.trim()) {
       addDebugLog("ERROR: Empty phone or PIN.");
@@ -528,7 +573,9 @@ export default function LoginScreen() {
           router.replace("/(app)/home");
         } catch (err: any) {
           const status = err?.response?.status;
-          addDebugLog(`AUTH: Server error (status ${status}).`);
+          addDebugLog(
+            `AUTH: Error code=${err?.code || "none"} status=${status ?? "no-response"} — ${err?.message}`,
+          );
 
           if (status === 423) {
             addDebugLog("LOCKED: Server responded 423.");
@@ -598,7 +645,9 @@ export default function LoginScreen() {
               );
             }
           } else {
-            addDebugLog("NET: Non-auth server error, trying offline fallback.");
+            addDebugLog(
+              `NET: No response (${err?.code || "network error"}) — trying offline fallback.`,
+            );
             const ok = await tryOfflineLogin(phone.trim(), pin);
             if (ok) {
               await clearFailedAttempts(phone.trim());
@@ -608,9 +657,11 @@ export default function LoginScreen() {
                 [{ text: "OK", onPress: () => router.replace("/(app)/home") }],
               );
             } else {
+              const detail = `${err?.code || "ERR_NETWORK"} — ${err?.message || "no response"} @ ${API_BASE}`;
+              addDebugLog(`NET: FAIL ${detail}`);
               Alert.alert(
                 "No Connection",
-                "Cannot reach server and no cached credentials found. Please check your internet connection.",
+                `Request failed:\n\n${detail}\n\nCheck network, then tap the footer text 3× for debug logs.`,
               );
             }
           }
@@ -774,7 +825,9 @@ export default function LoginScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.footer}>MobileHealth Malawi v1.0</Text>
+        <TouchableOpacity onPress={handleFooterTap} activeOpacity={0.7}>
+          <Text style={styles.footer}>MobileHealth Malawi v1.0</Text>
+        </TouchableOpacity>
       </ScrollView>
 
       <Modal visible={debugVisible} animationType="slide" transparent={true}>

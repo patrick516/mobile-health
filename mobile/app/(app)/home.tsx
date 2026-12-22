@@ -1,87 +1,49 @@
-import { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  StatusBar,
-  Alert,
-} from "react-native";
+import { useState, useCallback } from "react";
+import { View, Text, StyleSheet, TouchableOpacity, Alert, StatusBar, ScrollView } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { COLORS, SIZES, SHADOWS } from "../../constants/theme";
+import { Card, Badge, SectionHeader } from "../../components/ui";
 import { useAppStore } from "../../src/store";
 import { getPendingCount } from "../../src/db/sync-queue";
 import { runSync } from "../../src/services/sync.service";
 
-const NAV_BUTTONS = [
-  {
-    label: "Households",
-    labelNy: "Nyumba",
-    icon: "home",
-    route: "/(app)/households/",
-    color: COLORS.primary,
-  },
-  {
-    label: "Referrals",
-    labelNy: "Kutumiza",
-    icon: "medical",
-    route: "/(app)/referrals/",
-    color: COLORS.secondary,
-  },
-  {
-    label: "Immunisations",
-    labelNy: "vaccination",
-    icon: "shield-checkmark",
-    route: "/(app)/immunisations/",
-    color: "#7C3AED",
-  },
-  {
-    label: "Drug Stock",
-    labelNy: "Mankhwala",
-    icon: "flask",
-    route: "/(app)/drugs/",
-    color: "#D97706",
-  },
-  {
-    label: "ANC",
-    labelNy: "ANC",
-    icon: "heart",
-    route: "/(app)/anc/",
-    color: "#DB2777",
-  },
-  {
-    label: "PNC",
-    labelNy: "PNC",
-    icon: "woman",
-    route: "/(app)/pnc/",
-    color: "#BE185D",
-  },
-  {
-    label: "TB Follow-up",
-    labelNy: "TB",
-    icon: "medkit",
-    route: "/(app)/tb/",
-    color: "#B45309",
-  },
-  {
-    label: "Family Planning",
-    labelNy: "Banja",
-    icon: "heart-circle",
-    route: "/(app)/fp/",
-    color: "#0891B2",
-  },
-  {
-    label: "Notifications",
-    labelNy: "Uthenga",
-    icon: "notifications",
-    route: "/(app)/notifications/",
-    color: "#0284C7",
-    badge: true,
-  },
+/* ------------------------------------------------------------------ tools */
+
+type Tool = {
+  label: string;
+  labelNy: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  route: string;
+  hint?: string;
+};
+
+const PRIMARY_TOOLS: Tool[] = [
+  { label: "Households", labelNy: "Nyumba", icon: "home", route: "/(app)/households/" },
+  { label: "Referrals", labelNy: "Kutumiza", icon: "medical", route: "/(app)/referrals/" },
+  { label: "Drug Stock", labelNy: "Mankhwala", icon: "flask", route: "/(app)/drugs/" },
+  { label: "Notifications", labelNy: "Uthenga", icon: "notifications", route: "/(app)/notifications/" },
 ];
+
+const PROGRAMS: Tool[] = [
+  { label: "Immunisations", labelNy: "Ulembo", icon: "shield-checkmark", route: "/(app)/immunisations/" },
+  { label: "ANC", labelNy: "ANC", icon: "heart", route: "/(app)/anc/" },
+  { label: "PNC", labelNy: "PNC", icon: "woman", route: "/(app)/pnc/" },
+  { label: "TB Follow-up", labelNy: "TB", icon: "medkit", route: "/(app)/tb/" },
+  { label: "Family Planning", labelNy: "Banja", icon: "heart-circle", route: "/(app)/fp/" },
+];
+
+/* ------------------------------------------------------------------ task */
+
+type Task = {
+  id: string;
+  kind: "referral" | "vaccine" | "stock" | "sync";
+  title: string;
+  detail: string;
+  tone: "danger" | "warning" | "neutral";
+  route: string;
+};
 
 export default function HomeScreen() {
   const user = useAppStore((s) => s.user);
@@ -94,57 +56,154 @@ export default function HomeScreen() {
   const setIsSyncing = useAppStore((s) => s.setIsSyncing);
   const setLastSyncAt = useAppStore((s) => s.setLastSyncAt);
   const clearAuth = useAppStore((s) => s.clearAuth);
-  const [unreadFeedback, setUnreadFeedback] = useState(0);
-  const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const t = (en: string, ny: string) => (language === "en" ? en : ny);
 
-  useEffect(() => {
-    refreshPendingCount();
-    loadUnread();
-    handleSync();
-  }, []);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [todayCount, setTodayCount] = useState(0);
+  const [unread, setUnread] = useState(0);
+  const [showAllTools, setShowAllTools] = useState(false);
 
-  useFocusEffect(() => {
-    loadUnread();
-  });
+  const refresh = useCallback(async () => {
+    const tt = (en: string, ny: string) => (language === "en" ? en : ny);
+    const db = await import("../../src/db/schema").then((m) => m.getDb());
+    const out: Task[] = [];
+    const now = new Date().toISOString();
 
-  const loadUnread = async () => {
     try {
-      const { getDb } = await import("../../src/db/schema");
-      const db = await getDb();
+      // 1. Referrals still open past their due date
+      const overdue = await db.getAllAsync<{
+        id: string;
+        reason: string;
+        urgency: string;
+        due_by: string | null;
+        member_name: string;
+      }>(
+        `SELECT r.id, r.reason, r.urgency, r.due_by, m.full_name AS member_name
+         FROM referrals r
+         LEFT JOIN members m ON m.id = r.member_id
+         WHERE r.status IN ('PENDING','OVERDUE')
+         ORDER BY (r.due_by IS NULL), r.due_by ASC
+         LIMIT 10`,
+      );
+      overdue.forEach((r) => {
+        const late = r.due_by && r.due_by < now;
+        out.push({
+          id: `ref-${r.id}`,
+          kind: "referral",
+          title: tt(`${r.member_name} — referral ${late ? "overdue" : "pending"}`, `${r.member_name} — kutumiza ${late ? "kakwera" : "kudikira"}`),
+          detail: `${r.reason.replace(/_/g, " ")} · ${r.urgency}`,
+          tone: late || r.urgency === "EMERGENCY" ? "danger" : "warning",
+          route: "/(app)/referrals/",
+        });
+      });
+    } catch {}
+
+    try {
+      // 2. Vaccines due or overdue
+      const vaccines = await db.getAllAsync<{
+        id: string;
+        vaccine_code: string;
+        due_date: string;
+        status: string;
+        member_name: string;
+      }>(
+        `SELECT s.id, s.vaccine_code, s.due_date, s.status, m.full_name AS member_name
+         FROM immunisation_schedules s
+         LEFT JOIN members m ON m.id = s.member_id
+         WHERE s.status IN ('DUE','OVERDUE')
+         ORDER BY s.due_date ASC
+         LIMIT 10`,
+      );
+      vaccines.forEach((v) => {
+        const late = v.status === "OVERDUE" || v.due_date < now;
+        out.push({
+          id: `vac-${v.id}`,
+          kind: "vaccine",
+          title: tt(`${v.member_name} — ${v.vaccine_code} due`, `${v.member_name} — ${v.vaccine_code} ndikuyenera`),
+          detail: `${tt("Due", "Yikuyenera")} ${v.due_date.slice(0, 10)}${late ? ` · ${tt("OVERDUE", "KAKWERA")}` : ""}`,
+          tone: late ? "danger" : "neutral",
+          route: "/(app)/immunisations/",
+        });
+      });
+    } catch {}
+
+    try {
+      // 3. Low drug stock
+      const low = await db.getAllAsync<{ id: string; name_english: string; quantity_current: number; quantity_minimum: number }>(
+        `SELECT id, name_english, quantity_current, quantity_minimum
+         FROM drug_stock
+         WHERE quantity_current <= quantity_minimum
+         ORDER BY quantity_current ASC
+         LIMIT 5`,
+      );
+      low.forEach((d) => {
+        out.push({
+          id: `stock-${d.id}`,
+          kind: "stock",
+          title: tt(`${d.name_english} low`, `${d.name_english} watsika`),
+          detail: `${d.quantity_current} left · ${tt("minimum", "kosacheke")} ${d.quantity_minimum}`,
+          tone: d.quantity_current === 0 ? "danger" : "warning",
+          route: "/(app)/drugs/",
+        });
+      });
+    } catch {}
+
+    // 4. Anything waiting to sync
+    const pc = await getPendingCount();
+    setPendingCount(pc);
+    if (pc > 0) {
+      out.push({
+        id: "sync",
+        kind: "sync",
+        title: tt(`${pc} record${pc > 1 ? "s" : ""} not yet synced`, `Marekodi ${pc} sanatumizidwe`),
+        detail: tt("Tap to send when you have signal", "Dikanani kutumiza ngati muli ndi chizindikiro"),
+        tone: "neutral",
+        route: "/(app)/sync/",
+      });
+    }
+
+    setTasks(out);
+
+    // Today's activity
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    try {
+      const v = await db.getFirstAsync<{ c: number }>(
+        "SELECT COUNT(*) as c FROM visits WHERE visited_at >= ?",
+        [todayStart.toISOString()],
+      );
+      setTodayCount(v?.c ?? 0);
       const fb = await db.getFirstAsync<{ count: number }>(
         `SELECT COUNT(*) as count FROM supervisor_feedback WHERE is_read = 0`,
       );
-      setUnreadFeedback(fb?.count ?? 0);
       const nt = await db.getFirstAsync<{ count: number }>(
         `SELECT COUNT(*) as count FROM notifications WHERE is_read = 0`,
       );
-      setUnreadNotifs(nt?.count ?? 0);
-    } catch (e) {}
-  };
+      setUnread((fb?.count ?? 0) + (nt?.count ?? 0));
+    } catch {}
+  }, [language, setPendingCount]);
 
-  const refreshPendingCount = async () => {
-    const count = await getPendingCount();
-    setPendingCount(count);
-  };
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+      handleSync();
+    }, [refresh]),
+  );
 
   const handleSync = async () => {
     if (isSyncing) return;
     setIsSyncing(true);
-    const result = await runSync();
+    await runSync();
     setIsSyncing(false);
     setLastSyncAt(new Date());
-    await refreshPendingCount();
-    await loadUnread();
-    if (result.synced > 0) {
-      console.log(`[HOME] Synced ${result.synced} records`);
-    }
+    await refresh();
   };
 
   const handleLogout = () => {
-    Alert.alert("Logout", "Are you sure you want to log out?", [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert("Logout", t("Are you sure you want to log out?", "Ukutsimikiza kuti mufuna kusiya?"), [
+      { text: t("Cancel", "Kuletsa"), style: "cancel" },
       {
-        text: "Logout",
+        text: t("Logout", "Siya"),
         style: "destructive",
         onPress: async () => {
           await AsyncStorage.removeItem("auth_token");
@@ -158,287 +217,369 @@ export default function HomeScreen() {
 
   const greeting = () => {
     const h = new Date().getHours();
-    if (h < 12) return language === "en" ? "Good morning" : "Mwadzuka bwanji";
-    if (h < 17) return language === "en" ? "Good afternoon" : "Muli bwanji";
-    return language === "en" ? "Good evening" : "Madzulo abwino";
+    if (h < 12) return t("Good morning", "Mwadzuka bwanji");
+    if (h < 17) return t("Good afternoon", "Muli bwanji");
+    return t("Good evening", "Madzulo abwino");
   };
 
   const displayName = user?.firstName
     ? `${user.firstName} ${user.lastName || ""}`.trim()
-    : (user as any)?.fullName || "Health Worker";
+    : (user as any)?.fullName || t("Health Worker", "Mankhwala wathanzi");
+
+  const urgent = tasks.filter((x) => x.tone === "danger").length;
 
   return (
-    <View style={styles.container}>
-      <StatusBar backgroundColor={COLORS.primary} barStyle="light-content" />
+    <View style={s.root}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
 
-      <View style={styles.header}>
+      {/* header */}
+      <View style={s.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.greeting}>{greeting()},</Text>
-          <Text style={styles.userName}>{displayName}</Text>
-          <Text style={styles.role}>{user?.role?.replace("_", " ")}</Text>
-          {user?.facility && (
-            <Text style={styles.facilityTag}>🏥 {user.facility.name}</Text>
-          )}
-          {user?.zoneAllocations && user.zoneAllocations.length > 0 && (
-            <Text style={styles.zoneTag}>
-              📍 {user.zoneAllocations.map((za) => za.zone.name).join(", ")}
-            </Text>
-          )}
+          <Text style={s.greeting}>{greeting()},</Text>
+          <Text style={s.userName}>{displayName}</Text>
+          <Text style={s.role}>{user?.role?.replace("_", " ")}</Text>
         </View>
-        <View style={styles.headerActions}>
-          <TouchableOpacity style={styles.langBtn} onPress={toggleLanguage}>
-            <Text style={styles.langText}>
-              {language === "en" ? "NY" : "EN"}
-            </Text>
+        <View style={s.headerActions}>
+          <TouchableOpacity style={s.iconBtn} onPress={toggleLanguage}>
+            <Text style={s.iconBtnText}>{language === "en" ? "NY" : "EN"}</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn}>
-            <Ionicons name="log-out-outline" size={22} color={COLORS.white} />
+          <TouchableOpacity onPress={handleLogout} style={s.iconBtn}>
+            <Ionicons name="log-out-outline" size={18} color={COLORS.textSecondary} />
           </TouchableOpacity>
         </View>
       </View>
 
-      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
-        <TouchableOpacity
-          style={[styles.syncBar, isSyncing && styles.syncBarActive]}
-          onPress={handleSync}
-        >
-          <Ionicons
-            name={
-              isSyncing
-                ? "sync"
-                : pendingCount > 0
-                  ? "cloud-upload-outline"
-                  : "checkmark-circle-outline"
-            }
-            size={18}
-            color={pendingCount > 0 ? COLORS.warning : COLORS.success}
-          />
-          <Text style={styles.syncText}>
-            {isSyncing
-              ? "Syncing..."
-              : pendingCount > 0
-                ? `${pendingCount} record${pendingCount !== 1 ? "s" : ""} pending sync — tap to sync`
-                : `All synced${lastSyncAt ? " · " + lastSyncAt.toLocaleTimeString() : ""}`}
-          </Text>
-        </TouchableOpacity>
-
-        {unreadFeedback > 0 && (
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingTop: SIZES.sm, paddingBottom: SIZES.xxxl }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* ── PRIMARY ACTION ── */}
+        <View style={{ paddingHorizontal: SIZES.lg }}>
           <TouchableOpacity
-            style={styles.feedbackBanner}
-            onPress={() => router.push("/(app)/notifications/" as any)}
+            activeOpacity={0.9}
+            style={s.hero}
+            onPress={() => router.push("/(app)/triage/" as any)}
           >
-            <Ionicons name="chatbubble-ellipses" size={18} color="#1971C2" />
-            <Text style={styles.feedbackBannerText}>
-              You have {unreadFeedback} new feedback message
-              {unreadFeedback > 1 ? "s" : ""} from your supervisor
-            </Text>
-            <Ionicons name="chevron-forward" size={16} color="#1971C2" />
+            <View style={s.heroIcon}>
+              <Ionicons name="pulse" size={26} color={COLORS.white} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.heroTitle}>{t("Start sick-child triage", "Tsegulani kuyesa mwana")}</Text>
+              <Text style={s.heroSub}>
+                {t(
+                  "IMCI check → classify → treat → refer",
+                  "IMNCI → yesetsani → pezani → tumizani",
+                )}
+              </Text>
+            </View>
+            <Ionicons name="arrow-forward" size={20} color={COLORS.white} />
           </TouchableOpacity>
-        )}
+        </View>
 
-        <View style={styles.grid}>
-          {NAV_BUTTONS.map((btn) => (
-            <TouchableOpacity
-              key={btn.route}
-              style={styles.navCard}
-              onPress={() => router.push(btn.route as any)}
-              activeOpacity={0.8}
-            >
-              <View style={styles.iconCircleWrapper}>
-                <View
-                  style={[
-                    styles.iconCircle,
-                    { backgroundColor: btn.color + "18" },
-                  ]}
-                >
-                  <Ionicons
-                    name={btn.icon as any}
-                    size={30}
-                    color={btn.color}
+        {/* ── TODAY ── */}
+        <SectionHeader
+          title={
+            urgent > 0
+              ? t(`${tasks.length} things need you today`, `${tasks.length} zimafunika lero`)
+              : t("Today's queue", "Mulingo wa lero")
+          }
+        />
+
+        <View style={{ paddingHorizontal: SIZES.lg, gap: SIZES.sm }}>
+          {tasks.length === 0 ? (
+            <Card tone="success">
+              <View style={s.allClear}>
+                <Ionicons name="checkmark-circle" size={22} color={COLORS.success} />
+                <Text style={s.allClearText}>
+                  {t("All clear — nothing needs you right now.", "Zonse bwino — palibe chilichonse chikudikira.")}
+                </Text>
+              </View>
+            </Card>
+          ) : (
+            tasks.slice(0, 8).map((task) => (
+              <TouchableOpacity
+                key={task.id}
+                activeOpacity={0.75}
+                onPress={() => router.push(task.route as any)}
+              >
+                <View style={[s.taskRow, task.tone === "danger" && s.taskRowDanger]}>
+                  <View
+                    style={[
+                      s.taskDot,
+                      {
+                        backgroundColor:
+                          task.tone === "danger"
+                            ? COLORS.danger
+                            : task.tone === "warning"
+                              ? COLORS.warning
+                              : COLORS.borderDark,
+                      },
+                    ]}
                   />
-                </View>
-                {(btn as any).badge && unreadFeedback + unreadNotifs > 0 && (
-                  <View style={styles.navBadge}>
-                    <Text style={styles.navBadgeText}>
-                      {unreadFeedback + unreadNotifs}
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.taskTitle} numberOfLines={1}>
+                      {task.title}
+                    </Text>
+                    <Text style={s.taskDetail} numberOfLines={1}>
+                      {task.detail}
                     </Text>
                   </View>
-                )}
-              </View>
-              <Text style={styles.navLabel}>
-                {language === "en" ? btn.label : btn.labelNy}
-              </Text>
-            </TouchableOpacity>
+                  <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
+                </View>
+              </TouchableOpacity>
+            ))
+          )}
+        </View>
+
+        {/* ── STATS ── */}
+        <View style={s.statsRow}>
+          <View style={s.statCard}>
+            <Text style={s.statNum}>{todayCount}</Text>
+            <Text style={s.statLabel}>{t("Seen today", "Akaonana lero")}</Text>
+          </View>
+          <View style={s.statCard}>
+            <Text style={s.statNum}>{tasks.filter((x) => x.kind === "referral").length}</Text>
+            <Text style={s.statLabel}>{t("Open referrals", "Kutumiza kumene")}</Text>
+          </View>
+          <View style={s.statCard}>
+            <Text style={s.statNum}>{pendingCount}</Text>
+            <Text style={s.statLabel}>{t("Unsynced", "Zosatuma")}</Text>
+          </View>
+        </View>
+
+        {/* ── SYNC STRIP ── */}
+        <TouchableOpacity style={s.syncStrip} onPress={handleSync}>
+          <Ionicons
+            name={isSyncing ? "sync" : pendingCount > 0 ? "cloud-upload-outline" : "checkmark-circle-outline"}
+            size={17}
+            color={pendingCount > 0 ? COLORS.warning : COLORS.success}
+          />
+          <Text style={s.syncText}>
+            {isSyncing
+              ? t("Syncing…", "Kutumiza…")
+              : pendingCount > 0
+                ? t(`${pendingCount} pending — tap to sync`, `${pendingCount} zikudikira — dikanani`)
+                : t(
+                    `All synced${lastSyncAt ? " · " + lastSyncAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}`,
+                    `Zonse zatuma${lastSyncAt ? " · " + lastSyncAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}`,
+                  )}
+          </Text>
+          {unread > 0 && <Badge label={String(unread)} tone="danger" />}
+        </TouchableOpacity>
+
+        {/* ── TOOLS ── */}
+        <SectionHeader title={t("Tools", "Zida")} />
+        <View style={s.grid}>
+          {PRIMARY_TOOLS.map((tool) => (
+            <ToolTile key={tool.route} tool={tool} language={language} unread={tool.label === "Notifications" ? unread : 0} />
           ))}
         </View>
 
-        <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statNum}>{pendingCount}</Text>
-            <Text style={styles.statLabel}>Pending Sync</Text>
+        <TouchableOpacity style={s.showMore} onPress={() => setShowAllTools((v) => !v)}>
+          <Text style={s.showMoreText}>
+            {showAllTools
+              ? t("Hide programmes", "Bisani mapulogalamu")
+              : t("Programmes & more", "Mapulogalamu ndi zina")}
+          </Text>
+          <Ionicons
+            name={showAllTools ? "chevron-up" : "chevron-down"}
+            size={15}
+            color={COLORS.primary}
+          />
+        </TouchableOpacity>
+
+        {showAllTools && (
+          <View style={s.grid}>
+            {PROGRAMS.map((tool) => (
+              <ToolTile key={tool.route} tool={tool} language={language} unread={0} />
+            ))}
           </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statNum}>
-              {lastSyncAt
-                ? lastSyncAt.toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : "--"}
-            </Text>
-            <Text style={styles.statLabel}>Last Sync</Text>
-          </View>
-        </View>
+        )}
+
+        <View style={{ height: SIZES.xxxl }} />
       </ScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
+function ToolTile({
+  tool,
+  language,
+  unread,
+}: {
+  tool: Tool;
+  language: string;
+  unread: number;
+}) {
+  return (
+    <TouchableOpacity
+      style={s.tool}
+      activeOpacity={0.75}
+      onPress={() => router.push(tool.route as any)}
+    >
+      <View style={s.toolIcon}>
+        <Ionicons name={tool.icon} size={20} color={COLORS.textSecondary} />
+        {unread > 0 && (
+          <View style={s.toolBadge}>
+            <Text style={s.toolBadgeText}>{unread > 9 ? "9+" : unread}</Text>
+          </View>
+        )}
+      </View>
+      <Text style={s.toolLabel} numberOfLines={1}>
+        {language === "en" ? tool.label : tool.labelNy}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
+/* ------------------------------------------------------------------ styles */
+
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: COLORS.background },
+
   header: {
-    backgroundColor: COLORS.primary,
-    paddingTop: 50,
-    paddingBottom: SIZES.xl,
-    paddingHorizontal: SIZES.xl,
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "flex-start",
-  },
-  greeting: { color: "rgba(255,255,255,0.8)", fontSize: SIZES.fontSm },
-  userName: {
-    color: COLORS.white,
-    fontSize: SIZES.fontXl,
-    fontWeight: "bold",
-    marginTop: 2,
-  },
-  role: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: SIZES.fontXs,
-    marginTop: 2,
-  },
-  headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
-  langBtn: {
-    backgroundColor: "rgba(255,255,255,0.2)",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: SIZES.radiusMd,
-  },
-  langText: { color: COLORS.white, fontWeight: "bold", fontSize: SIZES.fontSm },
-  logoutBtn: { padding: 4 },
-  scroll: { flex: 1 },
-  syncBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: COLORS.white,
-    marginHorizontal: SIZES.lg,
-    marginTop: SIZES.lg,
-    padding: SIZES.md,
-    borderRadius: SIZES.radiusMd,
-    ...SHADOWS.sm,
-  },
-  syncBarActive: { backgroundColor: COLORS.primaryLight },
-  syncText: { flex: 1, fontSize: SIZES.fontSm, color: COLORS.textSecondary },
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
     paddingHorizontal: SIZES.lg,
-    paddingTop: SIZES.lg,
-    gap: SIZES.md,
+    paddingTop: 56,
+    paddingBottom: SIZES.md,
   },
-  navCard: {
-    width: "47%",
+  greeting: { fontSize: SIZES.fontSm, color: COLORS.textSecondary },
+  userName: { fontSize: SIZES.fontXl, fontWeight: "800", color: COLORS.text, marginTop: 2 },
+  role: {
+    fontSize: SIZES.fontXs,
+    color: COLORS.textMuted,
+    marginTop: 2,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  headerActions: { flexDirection: "row", gap: SIZES.sm, paddingTop: 4 },
+  iconBtn: {
     backgroundColor: COLORS.white,
-    borderRadius: SIZES.radiusLg,
-    padding: SIZES.lg,
-    alignItems: "center",
-    ...SHADOWS.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
+    borderRadius: SIZES.radiusMd,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
-  iconCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+  iconBtnText: { fontSize: SIZES.fontXs, fontWeight: "800", color: COLORS.textSecondary },
+
+  hero: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SIZES.md,
+    backgroundColor: COLORS.primary,
+    borderRadius: SIZES.radiusLg,
+    padding: SIZES.lg,
+    ...SHADOWS.md,
+  },
+  heroIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: "rgba(255,255,255,0.18)",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: SIZES.sm,
   },
-  navLabel: {
-    fontSize: SIZES.fontSm,
-    fontWeight: "600",
-    color: COLORS.text,
-    textAlign: "center",
+  heroTitle: { fontSize: SIZES.fontLg, fontWeight: "800", color: COLORS.white },
+  heroSub: {
+    fontSize: SIZES.fontXs,
+    color: "rgba(255,255,255,0.85)",
+    marginTop: 3,
   },
+
+  allClear: { flexDirection: "row", alignItems: "center", gap: SIZES.sm },
+  allClearText: { flex: 1, fontSize: SIZES.fontSm, color: COLORS.text, fontWeight: "600" },
+
+  taskRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SIZES.md,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: SIZES.radiusMd,
+    padding: SIZES.md,
+  },
+  taskRowDanger: { borderColor: "#F0CDCD", backgroundColor: COLORS.dangerLight },
+  taskDot: { width: 8, height: 8, borderRadius: 4 },
+  taskTitle: { fontSize: SIZES.fontSm, fontWeight: "700", color: COLORS.text },
+  taskDetail: { fontSize: SIZES.fontXs, color: COLORS.textSecondary, marginTop: 2 },
+
   statsRow: {
     flexDirection: "row",
+    gap: SIZES.sm,
     paddingHorizontal: SIZES.lg,
     paddingTop: SIZES.lg,
-    paddingBottom: SIZES.xxxl,
-    gap: SIZES.md,
   },
   statCard: {
     flex: 1,
     backgroundColor: COLORS.white,
-    borderRadius: SIZES.radiusMd,
-    padding: SIZES.lg,
-    alignItems: "center",
-    ...SHADOWS.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
+    borderRadius: SIZES.radiusMd,
+    paddingVertical: SIZES.md,
+    alignItems: "center",
   },
-  statNum: {
-    fontSize: SIZES.fontXxl,
-    fontWeight: "bold",
-    color: COLORS.primary,
-  },
-  statLabel: {
-    fontSize: SIZES.fontXs,
-    color: COLORS.textSecondary,
-    marginTop: 4,
-  },
-  facilityTag: {
-    color: "rgba(255,255,255,0.9)",
-    fontSize: SIZES.fontXs,
-    marginTop: 4,
-    fontWeight: "600",
-  },
-  zoneTag: {
-    color: "rgba(255,255,255,0.75)",
-    fontSize: SIZES.fontXs,
-    marginTop: 2,
-  },
-  feedbackBanner: {
+  statNum: { fontSize: SIZES.fontXxl, fontWeight: "800", color: COLORS.text },
+  statLabel: { fontSize: SIZES.fontXs, color: COLORS.textMuted, marginTop: 2 },
+
+  syncStrip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#BFDBFE",
-    borderRadius: SIZES.radiusMd,
+    gap: SIZES.sm,
     marginHorizontal: SIZES.lg,
     marginTop: SIZES.md,
     padding: SIZES.md,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: SIZES.radiusMd,
   },
-  feedbackBannerText: {
-    flex: 1,
-    fontSize: SIZES.fontSm,
-    color: "#1971C2",
-    fontWeight: "600",
+  syncText: { flex: 1, fontSize: SIZES.fontSm, color: COLORS.textSecondary },
+
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    paddingHorizontal: SIZES.lg,
+    gap: SIZES.sm,
   },
-  iconCircleWrapper: { position: "relative" },
-  navBadge: {
+  tool: {
+    width: "23%",
+    minWidth: 76,
+    flexGrow: 1,
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: SIZES.md,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: SIZES.radiusMd,
+  },
+  toolIcon: { position: "relative" },
+  toolBadge: {
     position: "absolute",
-    top: -4,
-    right: -4,
+    top: -6,
+    right: -10,
     backgroundColor: COLORS.danger,
     borderRadius: 999,
-    minWidth: 18,
-    height: 18,
+    minWidth: 16,
+    height: 16,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
   },
-  navBadgeText: { color: COLORS.white, fontSize: 10, fontWeight: "bold" },
+  toolBadgeText: { color: COLORS.white, fontSize: 9, fontWeight: "bold" },
+  toolLabel: { fontSize: 11, fontWeight: "600", color: COLORS.text, textAlign: "center" },
+
+  showMore: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: SIZES.md,
+    marginTop: SIZES.sm,
+  },
+  showMoreText: { fontSize: SIZES.fontSm, fontWeight: "700", color: COLORS.primary },
 });

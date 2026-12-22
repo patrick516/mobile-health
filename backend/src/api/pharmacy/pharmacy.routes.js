@@ -7,7 +7,9 @@ import {
   getRequests,
   createRequest,
   fulfillRequest,
+  rejectRequest,
   getAlerts,
+  getAnalytics,
   getTransactions,
   getSuppliers,
   createSupplier,
@@ -59,6 +61,18 @@ router.patch(
   "/requests/:id/fulfill",
   role("SUPER_ADMIN", "ADMIN", "NURSE", "PHARMACIST"),
   fulfillRequest,
+);
+router.patch(
+  "/requests/:id/reject",
+  role("SUPER_ADMIN", "ADMIN", "PHARMACIST"),
+  rejectRequest,
+);
+
+// Reporting
+router.get(
+  "/analytics",
+  role("SUPER_ADMIN", "ADMIN", "DISTRICT_OFFICER", "NURSE", "PHARMACIST"),
+  getAnalytics,
 );
 
 // Alerts and reports

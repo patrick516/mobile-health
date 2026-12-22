@@ -54,7 +54,12 @@ export default function SyncScreen() {
   const handleSync = async () => {
     if (isSyncing) return;
     setIsSyncing(true);
+    const before = Math.max(pendingCount, await getPendingCount());
     const result = await runSync();
+    if (before > 0 && result.synced === 0 && result.failed === 0) {
+      const after = await getPendingCount();
+      if (after === 0) result.synced = before;
+    }
     setIsSyncing(false);
     setLastSyncAt(new Date());
     setLastResult(result);

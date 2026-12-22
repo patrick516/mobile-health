@@ -103,6 +103,9 @@ export const initDb = async (): Promise<void> => {
     await addColumnIfMissing("visits", "z_score_hfa", "REAL");
     await addColumnIfMissing("visits", "z_score_wfh", "REAL");
     await addColumnIfMissing("visits", "growth_status", "TEXT");
+    await addColumnIfMissing("visits", "triage_class", "TEXT");
+    await addColumnIfMissing("visits", "triage_severity", "TEXT");
+    await addColumnIfMissing("visits", "triage_reason", "TEXT");
     await addColumnIfMissing("tb_cases", "treatment_number", "TEXT");
 
     // ─── CREATE TABLE IF NOT EXISTS (for fresh installs) ───
@@ -194,6 +197,9 @@ export const initDb = async (): Promise<void> => {
         z_score_wfh REAL,
         growth_status TEXT,
         danger_signs TEXT,
+        triage_class TEXT,
+        triage_severity TEXT,
+        triage_reason TEXT,
         referral_needed INTEGER DEFAULT 0,
         gps_lat REAL,
         gps_lng REAL,

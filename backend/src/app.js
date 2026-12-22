@@ -25,8 +25,13 @@ import pncRoutes from "./api/pnc/pnc.routes.js";
 import tbRoutes from "./api/tb/tb.routes.js";
 import fpRoutes from "./api/fp/fp.routes.js";
 import feedbackRoutes from "./api/feedback/feedback.routes.js";
+import aiRoutes from "./api/ai/ai.routes.js";
 
 const app = express();
+
+// Render's proxy sets X-Forwarded-For; without this, rate-limiters key EVERY
+// user by the proxy IP (shared bucket) and log ERR_ERL_UNEXPECTED_X_FORWARDED_FOR.
+app.set("trust proxy", 1);
 
 //  MIDDLEWARE
 // No ETags / no caching: a 304 has no body and breaks the mobile client.
@@ -78,6 +83,7 @@ app.use("/api/pnc", pncRoutes);
 app.use("/api/tb", tbRoutes);
 app.use("/api/fp", fpRoutes);
 app.use("/api/feedback", feedbackRoutes);
+app.use("/api/ai", aiRoutes);
 
 //  404
 app.use((req, res) => {

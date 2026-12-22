@@ -483,6 +483,9 @@ export const syncBatch = async (req, res, next) => {
               zScoreHfa: vp.zScoreHfa ?? null,
               zScoreWfh: vp.zScoreWfh ?? null,
               growthStatus: vp.growthStatus || null,
+              triageClass: vp.triageClass || null,
+              triageSeverity: vp.triageSeverity || null,
+              triageReason: vp.triageReason || null,
             };
 
             const savedVisit = await prisma.visit.upsert({

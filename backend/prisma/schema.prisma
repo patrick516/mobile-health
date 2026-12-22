@@ -517,6 +517,9 @@ model Visit {
   zScoreWfh      Float?      @map("z_score_wfh")
   growthStatus   String?     @map("growth_status")
   dangerSigns    Json?       @map("danger_signs")
+  triageClass    String?     @map("triage_class")
+  triageSeverity String?     @map("triage_severity")
+  triageReason   String?     @map("triage_reason")
   referralNeeded Boolean     @default(false) @map("referral_needed")
   gpsLat         Float?      @map("gps_lat")
   gpsLng         Float?      @map("gps_lng")
@@ -590,6 +593,8 @@ model DrugTransaction {
   reason          AdjustmentReason?
   patientName     String?             @map("patient_name")
   patientId       String?             @map("patient_id")
+  memberId        String?             @map("member_id")
+  visitId         String?             @map("visit_id")
   referralId      String?             @map("referral_id")
   requestId       String?             @map("request_id")
   performedById   String              @map("performed_by_id")
@@ -603,6 +608,8 @@ model DrugTransaction {
   approvedBy  User?            @relation("TransactionApprover", fields: [approvedById], references: [id])
   request     PharmacyRequest? @relation(fields: [requestId], references: [id])
 
+  @@index([memberId])
+  @@index([facilityId, createdAt])
   @@map("drug_transactions")
 }
 
@@ -610,6 +617,8 @@ model PharmacyRequest {
   id            String                @id @default(uuid())
   facilityId    String                @map("facility_id")
   referralId    String?               @map("referral_id")
+  memberId      String?               @map("member_id")
+  visitId       String?               @map("visit_id")
   patientName   String                @map("patient_name")
   patientAge    Int?                  @map("patient_age")
   diagnosis     String?
@@ -617,7 +626,10 @@ model PharmacyRequest {
   fulfilledById String?               @map("fulfilled_by_id")
   status        PharmacyRequestStatus @default(PENDING)
   notes         String?
+  prescribedAt  DateTime?             @map("prescribed_at")
   fulfilledAt   DateTime?             @map("fulfilled_at")
+  rejectedAt    DateTime?             @map("rejected_at")
+  rejectReason  String?               @map("reject_reason")
   createdAt     DateTime              @default(now()) @map("created_at")
   updatedAt     DateTime              @updatedAt @map("updated_at")
 
@@ -627,6 +639,8 @@ model PharmacyRequest {
   items        PharmacyRequestItem[]
   transactions DrugTransaction[]
 
+  @@index([facilityId, status])
+  @@index([memberId])
   @@map("pharmacy_requests")
 }
 
@@ -636,6 +650,9 @@ model PharmacyRequestItem {
   drugName          String   @map("drug_name")
   quantityRequested Int      @map("quantity_requested")
   quantityFulfilled Int      @default(0) @map("quantity_fulfilled")
+  dosage            String?
+  frequency         String?
+  duration          String?
   notes             String?
   createdAt         DateTime @default(now()) @map("created_at")
 

@@ -1,4 +1,7 @@
 import { create } from "zustand";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+const VOICE_KEY = "voice_enabled";
 
 interface User {
   id: string;
@@ -32,6 +35,10 @@ interface AppState {
   language: "en" | "ny";
   toggleLanguage: () => void;
 
+  // Voice-first prompts: read the protocol aloud while the CHW taps answers
+  voiceEnabled: boolean;
+  setVoiceEnabled: (val: boolean) => void;
+
   selectedHouseholdId: string | null;
   selectedMemberId: string | null;
   selectedVisitId: string | null;
@@ -57,6 +64,12 @@ export const useAppStore = create<AppState>((set) => ({
   toggleLanguage: () =>
     set((s) => ({ language: s.language === "en" ? "ny" : "en" })),
 
+  voiceEnabled: true,
+  setVoiceEnabled: (val) => {
+    set({ voiceEnabled: val });
+    AsyncStorage.setItem(VOICE_KEY, val ? "1" : "0").catch(() => {});
+  },
+
   selectedHouseholdId: null,
   selectedMemberId: null,
   selectedVisitId: null,
@@ -64,3 +77,10 @@ export const useAppStore = create<AppState>((set) => ({
   setSelectedMember: (id) => set({ selectedMemberId: id }),
   setSelectedVisit: (id) => set({ selectedVisitId: id }),
 }));
+
+// Restore the voice preference once at startup — voice-first by default
+AsyncStorage.getItem(VOICE_KEY)
+  .then((value) => {
+    if (value !== null) useAppStore.setState({ voiceEnabled: value === "1" });
+  })
+  .catch(() => {});

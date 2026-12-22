@@ -18,6 +18,7 @@ import PharmacyDashboard from "./pages/pharmacy/PharmacyDashboard";
 import StockReceiving from "./pages/pharmacy/StockReceiving";
 import DispensingWindow from "./pages/pharmacy/DispensingWindow";
 import PharmacyRequests from "./pages/pharmacy/PharmacyRequests";
+import PharmacyAnalytics from "./pages/pharmacy/PharmacyAnalytics";
 import ExpiryAlerts from "./pages/pharmacy/ExpiryAlerts";
 import TransactionLog from "./pages/pharmacy/TransactionLog";
 import Suppliers from "./pages/pharmacy/Suppliers";
@@ -101,6 +102,7 @@ export default function App() {
           <Route path="pharmacy/transactions" element={<TransactionLog />} />
           <Route path="pharmacy/suppliers" element={<Suppliers />} />
           <Route path="pharmacy/inventory" element={<DrugList />} />
+          <Route path="pharmacy/analytics" element={<PharmacyAnalytics />} />
           {/* Unified Clinical Trackers (PNC, TB, FP) */}
           <Route path="programs" element={<ClinicalPrograms />} />
 

@@ -49,6 +49,19 @@ const URGENCY_COLOR: Record<string, string> = {
   EMERGENCY: COLORS.danger,
 };
 
+// Same deadline rule the server's escalation job uses (referralEscalation.js)
+const DUE_WINDOW_HOURS: Record<string, number> = {
+  EMERGENCY: 6,
+  URGENT: 24,
+  ROUTINE: 72,
+};
+
+const getDeadline = (item: Referral): Date => {
+  if (item.due_by) return new Date(item.due_by);
+  const hours = DUE_WINDOW_HOURS[item.urgency] ?? DUE_WINDOW_HOURS.ROUTINE;
+  return new Date(new Date(item.created_at).getTime() + hours * 3600e3);
+};
+
 export default function ReferralsScreen() {
   const language = useAppStore((s) => s.language);
   const [referrals, setReferrals] = useState<Referral[]>([]);
@@ -145,14 +158,24 @@ export default function ReferralsScreen() {
     );
   };
 
+  // "Overdue" uses the same deadline rule as the server's escalation job, so a
+  // referral shows as at-risk the moment it passes — not 15 minutes later.
+  const isAtRisk = (r: Referral) =>
+    r.status === "OVERDUE" ||
+    (r.status === "PENDING" && getDeadline(r).getTime() < Date.now());
+
   const filtered =
     filter === "ALL"
       ? referrals
-      : filter === "PENDING"
-        ? referrals.filter((r) => ["PENDING", "OVERDUE"].includes(r.status))
-        : referrals.filter((r) =>
-            ["COMPLETED", "TREATED", "MISSED"].includes(r.status),
-          );
+      : filter === "OVERDUE"
+        ? referrals.filter(isAtRisk)
+        : filter === "PENDING"
+          ? referrals.filter((r) =>
+              ["PENDING", "OVERDUE"].includes(r.status),
+            )
+          : referrals.filter((r) =>
+              ["COMPLETED", "TREATED", "MISSED"].includes(r.status),
+            );
 
   const formatDate = (d: string) =>
     new Date(d).toLocaleDateString("en-GB", {
@@ -177,7 +200,13 @@ export default function ReferralsScreen() {
     return COLORS.textMuted;
   };
 
-  const renderItem = ({ item }: { item: Referral }) => (
+  const renderItem = ({ item }: { item: Referral }) => {
+    const isOpen = item.status === "PENDING" || item.status === "OVERDUE";
+    const due = isOpen ? getDeadline(item) : null;
+    const isOverdue =
+      isOpen && (item.status === "OVERDUE" || due!.getTime() < Date.now());
+
+    return (
     <View style={styles.card}>
       {/* Header row */}
       <View style={styles.cardHeader}>
@@ -197,7 +226,29 @@ export default function ReferralsScreen() {
       </View>
 
       {/* Reason */}
-      <Text style={styles.reason}>{item.reason}</Text>
+      <Text
+        style={[styles.reason, due && { marginBottom: SIZES.xs }]}
+      >
+        {item.reason}
+      </Text>
+
+      {/* Deadline — the whole point of tracing: when should this patient arrive? */}
+      {due && (
+        <View style={styles.dueRow}>
+          <Ionicons
+            name={isOverdue ? "alert-circle" : "time-outline"}
+            size={13}
+            color={isOverdue ? COLORS.danger : COLORS.textMuted}
+          />
+          <Text
+            style={[styles.dueText, isOverdue && styles.dueTextOverdue]}
+          >
+            {isOverdue
+              ? `Overdue — was due ${formatDate(due.toISOString())}`
+              : `Due ${formatDate(due.toISOString())}`}
+          </Text>
+        </View>
+      )}
 
       {/* WhatsApp-style status thread */}
       <View style={styles.statusThread}>
@@ -326,7 +377,8 @@ export default function ReferralsScreen() {
         ) : null}
       </View>
     </View>
-  );
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -349,7 +401,7 @@ export default function ReferralsScreen() {
 
       {/* Filter tabs */}
       <View style={styles.filterRow}>
-        {(["ALL", "PENDING", "COMPLETED"] as const).map((f) => (
+        {(["ALL", "PENDING", "OVERDUE", "COMPLETED"] as const).map((f) => (
           <TouchableOpacity
             key={f}
             style={[styles.filterBtn, filter === f && styles.filterBtnActive]}
@@ -363,7 +415,11 @@ export default function ReferralsScreen() {
             >
               {f}{" "}
               {f === "PENDING" &&
-                `(${referrals.filter((r) => ["PENDING", "OVERDUE"].includes(r.status)).length})`}
+                `(${referrals.filter((r) =>
+                  ["PENDING", "OVERDUE"].includes(r.status),
+                ).length})`}
+              {f === "OVERDUE" &&
+                `(${referrals.filter(isAtRisk).length})`}
             </Text>
           </TouchableOpacity>
         ))}
@@ -462,6 +518,14 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginBottom: SIZES.md,
   },
+  dueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginBottom: SIZES.md,
+  },
+  dueText: { fontSize: SIZES.fontXs, color: COLORS.textMuted },
+  dueTextOverdue: { color: COLORS.danger, fontWeight: "600" },
   statusThread: {
     flexDirection: "row",
     alignItems: "center",

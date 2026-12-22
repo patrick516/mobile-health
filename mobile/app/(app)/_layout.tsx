@@ -125,6 +125,7 @@ export default function AppLayout() {
         }}
       />
       {/* Hidden screens — accessible by navigation but not shown in tab bar */}
+      <Tabs.Screen name="triage/index" options={{ href: null }} />
       <Tabs.Screen name="households/add" options={{ href: null }} />
       <Tabs.Screen name="households/[id]" options={{ href: null }} />
       <Tabs.Screen name="households/members/add" options={{ href: null }} />

@@ -1,45 +1,54 @@
+/**
+ * MobileHealth Malawi — design tokens
+ *
+ * Rules:
+ *  - ONE accent colour: teal `primary`. It marks the single primary action per screen.
+ *  - Everything else is greyscale.
+ *  - Colour is ONLY allowed for genuine clinical status: danger / warning / success.
+ *    (emergency, danger signs, MUAC bands, referral urgency)
+ */
+
 export const COLORS = {
-  // Primary — teal (health, trust)
+  // The one and only accent
   primary: "#0A6B52",
-  primaryLight: "#D6F0EA",
+  primaryLight: "#E6F2EF",
   primaryDark: "#064D3B",
+  primaryMuted: "#F0F7F5",
 
-  // Secondary — blue
-  secondary: "#1A4F8A",
-  secondaryLight: "#DDEAF8",
+  // Neutral alias kept for existing call sites — greyscale, not a second brand colour
+  secondary: "#2A2A2A",
+  secondaryLight: "#EDEDEB",
 
-  // Status colours
-  success: "#16A34A",
-  successLight: "#DCFCE7",
-  warning: "#D97706",
-  warningLight: "#FEF3C7",
-  danger: "#DC2626",
-  dangerLight: "#FEE2E2",
-  info: "#0284C7",
-  infoLight: "#E0F2FE",
-  amber: "#854F0B",
+  // Clinical status — the ONLY sanctioned uses of colour
+  success: "#157A4A",
+  successLight: "#E7F4EC",
+  warning: "#B45309",
+  warningLight: "#FBF0E1",
+  danger: "#C62828",
+  dangerLight: "#FBEAEA",
+  info: "#0A6B52",
+  infoLight: "#E6F2EF",
+  amber: "#B45309",
 
-  muacGreen: "#16A34A",
-  muacYellow: "#D97706",
-  muacRed: "#DC2626",
+  // MUAC bands (WHO) — clinical, keep exact
+  muacGreen: "#157A4A",
+  muacYellow: "#B45309",
+  muacRed: "#C62828",
 
   // Neutrals
   white: "#FFFFFF",
-  background: "#F8F7F4",
+  background: "#F6F6F4",
+  surface: "#FAFAF9",
   card: "#FFFFFF",
-  border: "#E5E3DC",
-  borderDark: "#C8C5BC",
-  text: "#1A1A1A",
-  textSecondary: "#666666",
-  textMuted: "#999999",
-  placeholder: "#AAAAAA",
-  disabled: "#CCCCCC",
-
-  // Map dot colours
-  mapGreen: "#16A34A",
-  mapYellow: "#F59E0B",
-  mapRed: "#EF4444",
-  mapBlue: "#3B82F6",
+  border: "#E6E5E1",
+  borderDark: "#CFCEC8",
+  divider: "#EFEFEC",
+  text: "#161616",
+  textSecondary: "#5C5C5C",
+  textMuted: "#8C8C8C",
+  placeholder: "#A3A3A3",
+  disabled: "#C7C7C7",
+  scrim: "rgba(0,0,0,0.35)",
 };
 
 export const FONTS = {
@@ -96,4 +105,18 @@ export const SHADOWS = {
     shadowRadius: 12,
     elevation: 8,
   },
+};
+
+/** Semantic status → colours. Use this instead of picking hexes ad-hoc. */
+export type StatusTone = "neutral" | "accent" | "success" | "warning" | "danger";
+
+export const TONE: Record<
+  StatusTone,
+  { fg: string; bg: string; border: string }
+> = {
+  neutral: { fg: COLORS.textSecondary, bg: COLORS.surface, border: COLORS.border },
+  accent: { fg: COLORS.primary, bg: COLORS.primaryLight, border: "#BFDDD5" },
+  success: { fg: COLORS.success, bg: COLORS.successLight, border: "#C9E5D5" },
+  warning: { fg: COLORS.warning, bg: COLORS.warningLight, border: "#EEDDC4" },
+  danger: { fg: COLORS.danger, bg: COLORS.dangerLight, border: "#F0CDCD" },
 };
