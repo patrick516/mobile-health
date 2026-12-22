@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { randomInt } from "node:crypto";
 import prisma from "../../config/db.js";
 import {
   sendSms,
@@ -536,6 +537,163 @@ export const resetUserPin = async (req, res, next) => {
         data: { tempPin },
       });
     }
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Roles that sign in to the web portal with a password rather than a PIN.
+const WEB_LOGIN_ROLES = [
+  "NURSE",
+  "DISTRICT_OFFICER",
+  "PHARMACIST",
+  "ADMIN",
+  "SUPER_ADMIN",
+];
+
+// No O/0, I/l/1 — the super admin reads these out over the phone.
+const TEMP_PASSWORD_ALPHABET =
+  "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+
+const generateTempPassword = (length = 12) => {
+  let out = "";
+  for (let i = 0; i < length; i += 1) {
+    out += TEMP_PASSWORD_ALPHABET[randomInt(TEMP_PASSWORD_ALPHABET.length)];
+  }
+  return out;
+};
+
+/**
+ * SUPER_ADMIN only: set a new portal password for another account.
+ *
+ * Split out from resetUserPin on purpose. resetUserPin does double duty —
+ * it resets a CCW's mobile PIN (which an ADMIN legitimately manages within
+ * their facility) and it resets a portal password. Passwords are the keys to
+ * the whole district's data, so this one is deliberately narrower.
+ *
+ * The plaintext is returned once, in the response, rather than only being
+ * emailed: the Brevo key is not configured everywhere and an admin who cannot
+ * read the new password has only locked the account out.
+ */
+export const resetUserPassword = async (req, res, next) => {
+  try {
+    if (req.user.role !== "SUPER_ADMIN") {
+      return res.status(403).json({
+        success: false,
+        message: "Only a super admin can reset portal passwords.",
+      });
+    }
+
+    const { password } = req.body || {};
+
+    const targetUser = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        role: true,
+        email: true,
+      },
+    });
+
+    if (!targetUser) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found." });
+    }
+
+    if (!WEB_LOGIN_ROLES.includes(targetUser.role)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "This account signs in with a PIN on the mobile app. Use Reset PIN instead.",
+      });
+    }
+
+    const supplied =
+      typeof password === "string" && password.trim().length > 0
+        ? password
+        : null;
+
+    if (supplied) {
+      if (supplied.length < 6) {
+        return res.status(400).json({
+          success: false,
+          message: "Password must be at least 6 characters.",
+        });
+      }
+      if (supplied.length > 128) {
+        return res.status(400).json({
+          success: false,
+          message: "Password must be 128 characters or fewer.",
+        });
+      }
+    }
+
+    const tempPassword = supplied ? null : generateTempPassword();
+    const plain = supplied ?? tempPassword;
+    const passwordHash = await bcrypt.hash(plain, 12);
+
+    await prisma.user.update({
+      where: { id: targetUser.id },
+      data: {
+        passwordHash,
+        mustChangePin: true,
+        pinResetAt: new Date(),
+        pinResetById: req.user.id,
+      },
+    });
+
+    // Never put the password itself in the audit trail.
+    await prisma.auditLog.create({
+      data: {
+        userId: req.user.id,
+        action: "PASSWORD_RESET",
+        recordType: "USER",
+        recordId: targetUser.id,
+        newValue: {
+          resetBy: req.user.id,
+          resetAt: new Date().toISOString(),
+          method: supplied ? "supplied" : "generated",
+        },
+      },
+    });
+
+    let emailed = false;
+    if (tempPassword && targetUser.email) {
+      const sent = await sendEmail(
+        targetUser.email,
+        "MobileHealth Malawi - Password Reset",
+        buildEmail({
+          heading: `Hello ${targetUser.firstName},`,
+          bodyHtml: `
+            <p>Your password has been reset by a super administrator.</p>
+            <p>Use the temporary password below to sign in. You will be asked to change it immediately.</p>
+            ${infoBox([["Temporary password", tempPassword]])}`,
+          buttonText: "Go to Portal",
+          buttonLink:
+            process.env.PORTAL_LINK || "https://mob-health.vercel.app",
+        }),
+      );
+      emailed = sent?.success === true;
+    }
+
+    return res.json({
+      success: true,
+      message: supplied
+        ? `Password updated for ${targetUser.firstName} ${targetUser.lastName}. They will be asked to change it on next sign-in.`
+        : emailed
+          ? `Temporary password generated and emailed to ${targetUser.email}.`
+          : `Temporary password generated for ${targetUser.firstName} ${targetUser.lastName}. Relay it to them now.`,
+      data: {
+        isWebUser: true,
+        tempPassword,
+        emailed,
+        email: targetUser.email,
+        mustChange: true,
+      },
+    });
   } catch (err) {
     next(err);
   }

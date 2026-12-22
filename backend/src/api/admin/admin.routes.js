@@ -6,6 +6,7 @@ import {
   deactivateUser,
   reactivateUser,
   resetUserPin,
+  resetUserPassword,
   createRegion,
   createDistrict,
   createTA,
@@ -48,6 +49,12 @@ router.patch(
   "/users/:id/reset-pin",
   role("SUPER_ADMIN", "ADMIN"),
   resetUserPin,
+);
+// Portal passwords are the keys to the whole district — SUPER_ADMIN only.
+router.patch(
+  "/users/:id/reset-password",
+  role("SUPER_ADMIN"),
+  resetUserPassword,
 );
 
 // Geography — regions and districts are SUPER_ADMIN only

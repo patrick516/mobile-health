@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, Alert, StatusBar, ScrollView } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, Alert, StatusBar, ScrollView, Modal } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -45,6 +45,8 @@ type Task = {
   route: string;
 };
 
+const TONE_RANK: Record<Task["tone"], number> = { danger: 0, warning: 1, neutral: 2 };
+
 export default function HomeScreen() {
   const user = useAppStore((s) => s.user);
   const language = useAppStore((s) => s.language);
@@ -62,6 +64,7 @@ export default function HomeScreen() {
   const [todayCount, setTodayCount] = useState(0);
   const [unread, setUnread] = useState(0);
   const [showAllTools, setShowAllTools] = useState(false);
+  const [showAllTasks, setShowAllTasks] = useState(false);
 
   const refresh = useCallback(async () => {
     const tt = (en: string, ny: string) => (language === "en" ? en : ny);
@@ -87,10 +90,11 @@ export default function HomeScreen() {
       );
       overdue.forEach((r) => {
         const late = r.due_by && r.due_by < now;
+        const who = r.member_name?.trim() || tt("Unidentified patient", "Munthu wosadziwika");
         out.push({
           id: `ref-${r.id}`,
           kind: "referral",
-          title: tt(`${r.member_name} — referral ${late ? "overdue" : "pending"}`, `${r.member_name} — kutumiza ${late ? "kakwera" : "kudikira"}`),
+          title: tt(`${who} — referral ${late ? "overdue" : "pending"}`, `${who} — kutumiza ${late ? "kakwera" : "kudikira"}`),
           detail: `${r.reason.replace(/_/g, " ")} · ${r.urgency}`,
           tone: late || r.urgency === "EMERGENCY" ? "danger" : "warning",
           route: "/(app)/referrals/",
@@ -116,10 +120,13 @@ export default function HomeScreen() {
       );
       vaccines.forEach((v) => {
         const late = v.status === "OVERDUE" || v.due_date < now;
+        const who = v.member_name?.trim();
         out.push({
           id: `vac-${v.id}`,
           kind: "vaccine",
-          title: tt(`${v.member_name} — ${v.vaccine_code} due`, `${v.member_name} — ${v.vaccine_code} ndikuyenera`),
+          title: who
+            ? tt(`${who} — ${v.vaccine_code} due`, `${who} — ${v.vaccine_code} ndikuyenera`)
+            : tt(`${v.vaccine_code} due`, `${v.vaccine_code} ndikuyenera`),
           detail: `${tt("Due", "Yikuyenera")} ${v.due_date.slice(0, 10)}${late ? ` · ${tt("OVERDUE", "KAKWERA")}` : ""}`,
           tone: late ? "danger" : "neutral",
           route: "/(app)/immunisations/",
@@ -162,6 +169,7 @@ export default function HomeScreen() {
       });
     }
 
+    out.sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone]);
     setTasks(out);
 
     // Today's activity
@@ -297,38 +305,24 @@ export default function HomeScreen() {
               </View>
             </Card>
           ) : (
-            tasks.slice(0, 8).map((task) => (
-              <TouchableOpacity
-                key={task.id}
-                activeOpacity={0.75}
-                onPress={() => router.push(task.route as any)}
-              >
-                <View style={[s.taskRow, task.tone === "danger" && s.taskRowDanger]}>
-                  <View
-                    style={[
-                      s.taskDot,
-                      {
-                        backgroundColor:
-                          task.tone === "danger"
-                            ? COLORS.danger
-                            : task.tone === "warning"
-                              ? COLORS.warning
-                              : COLORS.borderDark,
-                      },
-                    ]}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.taskTitle} numberOfLines={1}>
-                      {task.title}
-                    </Text>
-                    <Text style={s.taskDetail} numberOfLines={1}>
-                      {task.detail}
-                    </Text>
+            <>
+              <TaskRow task={tasks[0]} onPress={() => router.push(tasks[0].route as any)} />
+              {tasks.length > 1 && (
+                <TouchableOpacity
+                  style={s.viewMoreRow}
+                  activeOpacity={0.75}
+                  onPress={() => setShowAllTasks(true)}
+                >
+                  <View style={s.viewMoreIcon}>
+                    <Ionicons name="list-outline" size={15} color={COLORS.primary} />
                   </View>
-                  <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
-                </View>
-              </TouchableOpacity>
-            ))
+                  <Text style={s.viewMoreText}>
+                    {t(`${tasks.length - 1} more…`, `${tasks.length - 1} zina…`)}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={16} color={COLORS.primary} />
+                </TouchableOpacity>
+              )}
+            </>
           )}
         </View>
 
@@ -399,7 +393,78 @@ export default function HomeScreen() {
 
         <View style={{ height: SIZES.xxxl }} />
       </ScrollView>
+
+      {/* ── ALL TASKS DIALOG ── */}
+      <Modal
+        visible={showAllTasks}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowAllTasks(false)}
+      >
+        <View style={s.modalBackdrop}>
+          <View style={s.modalCard}>
+            <View style={s.modalHeader}>
+              <Text style={s.modalTitle}>{t("Needs you today", "Zikudikira lero")}</Text>
+              <TouchableOpacity
+                style={s.modalClose}
+                hitSlop={8}
+                onPress={() => setShowAllTasks(false)}
+              >
+                <Ionicons name="close" size={22} color={COLORS.text} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              style={s.modalList}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ gap: SIZES.sm, paddingBottom: SIZES.sm }}
+            >
+              {tasks.map((task) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  onPress={() => {
+                    setShowAllTasks(false);
+                    router.push(task.route as any);
+                  }}
+                />
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
+  );
+}
+
+function TaskRow({ task, onPress }: { task: Task; onPress: () => void }) {
+  return (
+    <TouchableOpacity activeOpacity={0.75} onPress={onPress}>
+      <View style={[s.taskRow, task.tone === "danger" && s.taskRowDanger]}>
+        <View
+          style={[
+            s.taskDot,
+            {
+              backgroundColor:
+                task.tone === "danger"
+                  ? COLORS.danger
+                  : task.tone === "warning"
+                    ? COLORS.warning
+                    : COLORS.borderDark,
+            },
+          ]}
+        />
+        <View style={{ flex: 1 }}>
+          <Text style={s.taskTitle} numberOfLines={1}>
+            {task.title}
+          </Text>
+          <Text style={s.taskDetail} numberOfLines={1}>
+            {task.detail}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
+      </View>
+    </TouchableOpacity>
   );
 }
 
@@ -506,6 +571,63 @@ const s = StyleSheet.create({
   taskDot: { width: 8, height: 8, borderRadius: 4 },
   taskTitle: { fontSize: SIZES.fontSm, fontWeight: "700", color: COLORS.text },
   taskDetail: { fontSize: SIZES.fontXs, color: COLORS.textSecondary, marginTop: 2 },
+
+  viewMoreRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SIZES.sm,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: COLORS.border,
+    borderRadius: SIZES.radiusMd,
+    padding: SIZES.md,
+  },
+  viewMoreIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  viewMoreText: { flex: 1, fontSize: SIZES.fontSm, fontWeight: "700", color: COLORS.primary },
+
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: SIZES.lg,
+  },
+  modalCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: SIZES.radiusLg,
+    padding: SIZES.lg,
+    maxHeight: "80%",
+    width: "100%",
+    overflow: "hidden",
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: SIZES.md,
+  },
+  modalTitle: { fontSize: SIZES.fontLg, fontWeight: "800", color: COLORS.text },
+  modalClose: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  modalList: { flexGrow: 0, flexShrink: 1 },
 
   statsRow: {
     flexDirection: "row",

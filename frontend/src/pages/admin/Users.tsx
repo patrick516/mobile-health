@@ -84,7 +84,9 @@ export default function Users() {
   const [resetResult, setResetResult] = useState<{
     name: string;
     tempPin?: string;
+    tempPassword?: string;
     isWebUser?: boolean;
+    emailed?: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
@@ -279,6 +281,28 @@ export default function Users() {
     },
     onError: (err: any) => {
       setError(err.response?.data?.message || "Failed to reset account.");
+      setResetTarget(null);
+    },
+  });
+
+  // SUPER_ADMIN only — see /admin/users/:id/reset-password
+  const resetPasswordMutation = useMutation({
+    mutationFn: (id: string) =>
+      api.patch(`/admin/users/${id}/reset-password`),
+    onSuccess: (res) => {
+      setResetResult({
+        name: `${resetTarget?.title ? resetTarget.title + " " : ""}${resetTarget?.firstName} ${resetTarget?.lastName}`,
+        tempPassword: res.data.data.tempPassword,
+        isWebUser: true,
+        emailed: res.data.data.emailed,
+      });
+      setResetTarget(null);
+    },
+    onError: (err) => {
+      setError(
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || "Failed to reset password.",
+      );
       setResetTarget(null);
     },
   });
@@ -857,20 +881,26 @@ export default function Users() {
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl p-6 max-w-sm w-full space-y-4">
             <h3 className="font-bold text-gray-900">
-              Reset {resetTarget.role === "CCW" ? "PIN" : "Password"}?
+              Reset {resetTarget.role === "CCW" ? "PIN" : "password"}?
             </h3>
             <p className="text-sm text-gray-600">
               {resetTarget.role === "CCW"
                 ? `This will generate a new 4-digit temporary PIN for ${resetTarget.title ? resetTarget.title + " " : ""}${resetTarget.firstName} ${resetTarget.lastName}.`
-                : `This will generate a new temporary password and email it to ${resetTarget.email}.`}
+                : `This will set a new portal password for ${resetTarget.title ? resetTarget.title + " " : ""}${resetTarget.firstName} ${resetTarget.lastName}. A temporary password will be shown once so you can relay it, and they will be asked to change it on next sign-in.`}
             </p>
             <div className="flex gap-3">
               <button
                 className="btn-primary"
-                onClick={() => resetPinMutation.mutate(resetTarget.id)}
-                disabled={resetPinMutation.isPending}
+                onClick={() =>
+                  resetTarget.role === "CCW"
+                    ? resetPinMutation.mutate(resetTarget.id)
+                    : resetPasswordMutation.mutate(resetTarget.id)
+                }
+                disabled={resetPinMutation.isPending || resetPasswordMutation.isPending}
               >
-                {resetPinMutation.isPending ? "Resetting..." : "Yes, Reset"}
+                {resetPinMutation.isPending || resetPasswordMutation.isPending
+                  ? "Resetting..."
+                  : "Yes, Reset"}
               </button>
               <button
                 className="btn-secondary"
@@ -888,24 +918,27 @@ export default function Users() {
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl p-6 max-w-sm w-full space-y-4">
             <h3 className="font-bold text-gray-900">
-              {resetResult.isWebUser
-                ? "Password Emailed"
-                : "Temporary PIN Generated"}
+              {resetResult.isWebUser ? "Password Reset" : "Temporary PIN Generated"}
             </h3>
             <p className="text-sm text-gray-600">
               {resetResult.isWebUser
-                ? `A temporary password has been sent to the email address for ${resetResult.name}.`
+                ? resetResult.emailed
+                  ? `A temporary password has been emailed for ${resetResult.name}. Relay it to them now.`
+                  : `Relay this password to ${resetResult.name} now. They will be asked to change it on next sign-in.`
                 : `Relay this PIN to ${resetResult.name} now.`}
             </p>
 
-            {!resetResult.isWebUser && resetResult.tempPin && (
+            {(resetResult.tempPin || resetResult.tempPassword) && (
               <div className="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-lg px-4 py-3">
                 <span className="text-2xl font-mono font-bold text-gray-900 tracking-widest">
-                  {resetResult.tempPin}
+                  {resetResult.tempPin || resetResult.tempPassword}
                 </span>
                 <button
                   onClick={() => {
-                    navigator.clipboard.writeText(resetResult.tempPin!);
+                    navigator.clipboard.writeText(
+                      (resetResult.tempPin ||
+                        resetResult.tempPassword) as string,
+                    );
                     setCopied(true);
                     setTimeout(() => setCopied(false), 1500);
                   }}
@@ -1073,15 +1106,21 @@ export default function Users() {
                     >
                       <Eye size={13} /> View
                     </button>
-                    {u.role !== "SUPER_ADMIN" && (
+                    {u.role === "CCW" ? (
                       <button
                         onClick={() => setResetTarget(u)}
                         className="flex items-center gap-1 text-xs text-teal-600 hover:text-teal-800 transition-colors"
                       >
-                        <KeyRound size={13} />{" "}
-                        {u.role === "CCW" ? "Reset PIN" : "Reset Password"}
+                        <KeyRound size={13} /> Reset PIN
                       </button>
-                    )}
+                    ) : u.role !== "SUPER_ADMIN" && isSuperAdmin() ? (
+                      <button
+                        onClick={() => setResetTarget(u)}
+                        className="flex items-center gap-1 text-xs text-teal-600 hover:text-teal-800 transition-colors"
+                      >
+                        <KeyRound size={13} /> Reset password
+                      </button>
+                    ) : null}
                     {u.isActive ? (
                       u.id !== user?.id && (
                         <button
