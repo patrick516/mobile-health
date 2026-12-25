@@ -186,7 +186,7 @@ export default function PharmacyAnalytics() {
                     />
                     <RYAxis tick={{ fontSize: 10, fill: "#94a3b8" }} allowDecimals={false} />
                     <RTooltip
-                      labelFormatter={(v: string) => v}
+                      labelFormatter={(v) => String(v)}
                       formatter={(v: any) => [v, "Units"]}
                     />
                     <RLine

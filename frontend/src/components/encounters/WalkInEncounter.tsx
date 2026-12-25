@@ -1,3 +1,4 @@
+import DropSelect from "../shadcn/native-select";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X, Plus, Send } from "lucide-react";
@@ -231,7 +232,7 @@ export default function WalkInEncounter({ open, onClose }: Props) {
               className="border border-gray-100 rounded-lg p-2 space-y-2"
             >
               <div className="flex gap-2">
-                <select
+                <DropSelect
                   className="input text-sm flex-1"
                   value={m.drugName}
                   onChange={(e) => updateMed(i, "drugName", e.target.value)}
@@ -243,7 +244,7 @@ export default function WalkInEncounter({ open, onClose }: Props) {
                       {d.nameChichewa ? ` — ${d.nameChichewa}` : ""}
                     </option>
                   ))}
-                </select>
+                </DropSelect>
                 <input
                   type="number"
                   min={1}

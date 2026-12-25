@@ -15,8 +15,10 @@ import Geography from "./pages/admin/Geography";
 import Facilities from "./pages/admin/Facilities";
 import Reports from "./pages/reports/Reports";
 import PharmacyDashboard from "./pages/pharmacy/PharmacyDashboard";
-import StockReceiving from "./pages/pharmacy/StockReceiving";
-import DispensingWindow from "./pages/pharmacy/DispensingWindow";
+import SalesDashboard from "./pages/shop/SalesDashboard";
+import Sell from "./pages/shop/Sell";
+import History from "./pages/shop/History";
+import Stock from "./pages/shop/Stock";
 import PharmacyRequests from "./pages/pharmacy/PharmacyRequests";
 import PharmacyAnalytics from "./pages/pharmacy/PharmacyAnalytics";
 import ExpiryAlerts from "./pages/pharmacy/ExpiryAlerts";
@@ -94,9 +96,11 @@ export default function App() {
           <Route path="reports" element={<Reports />} />
 
           {/* Pharmacy Routes */}
+          <Route path="shop/dashboard" element={<SalesDashboard />} />
+          <Route path="shop/history" element={<History />} />
+          <Route path="shop/sell" element={<Sell />} />
+          <Route path="shop/stock" element={<Stock />} />
           <Route path="pharmacy" element={<PharmacyDashboard />} />
-          <Route path="pharmacy/receiving" element={<StockReceiving />} />
-          <Route path="pharmacy/dispense" element={<DispensingWindow />} />
           <Route path="pharmacy/requests" element={<PharmacyRequests />} />
           <Route path="pharmacy/alerts" element={<ExpiryAlerts />} />
           <Route path="pharmacy/transactions" element={<TransactionLog />} />

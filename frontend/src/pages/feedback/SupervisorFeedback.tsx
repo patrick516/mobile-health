@@ -1,3 +1,4 @@
+import DropSelect from "../../components/shadcn/native-select";
 import { useEffect, useState } from "react";
 import api from "../../services/api";
 
@@ -222,7 +223,7 @@ export default function SupervisorFeedback() {
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Month
                   </label>
-                  <select
+                  <DropSelect
                     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
                     value={month}
                     onChange={(e) => setMonth(parseInt(e.target.value))}
@@ -232,7 +233,7 @@ export default function SupervisorFeedback() {
                         {m}
                       </option>
                     ))}
-                  </select>
+                  </DropSelect>
                 </div>
                 <div className="w-28">
                   <label className="block text-sm font-medium text-gray-700 mb-1">

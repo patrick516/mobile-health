@@ -12,6 +12,7 @@ import {
 import api from "../../services/api";
 import { useAuthStore } from "../../store/auth.store";
 import Select from "../../components/ui/Select";
+import Modal from "../../components/ui/Modal";
 import { useDialog } from "../../components/ui/dialog-context";
 
 interface Drug {
@@ -424,11 +425,19 @@ export default function DrugStock() {
           </div>
 
           {/* Issue Kit Form */}
-          {showInitKit && canHandleRequests && (
-            <div className="p-5 border-b border-gray-100 bg-gray-50">
-              <h3 className="font-semibold text-gray-900 mb-3">
-                Issue Drug Kit to CCW
-              </h3>
+          <Modal
+            open={showInitKit && canHandleRequests}
+            onClose={() => {
+              setShowInitKit(false);
+              setSelectedCcwId("");
+              setKitQuantities({});
+              setIssueRequestId(null);
+              setFormError("");
+            }}
+            title="Issue Drug Kit to CCW"
+            size="lg"
+          >
+            <div>
               {formError && (
                 <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg mb-3">
                   {formError}
@@ -567,7 +576,7 @@ export default function DrugStock() {
                 </div>
               )}
             </div>
-          )}
+          </Modal>
 
           {/* Stock Levels Table */}
           <table className="w-full">
@@ -719,9 +728,16 @@ export default function DrugStock() {
             </button>
           </div>
 
-          {showAddDrug && (
-            <div className="px-5 py-4 bg-teal-50 border-b border-teal-100">
-              <h3 className="font-semibold text-gray-900 mb-3">New Drug</h3>
+          <Modal
+            open={showAddDrug}
+            onClose={() => {
+              setShowAddDrug(false);
+              setFormError("");
+            }}
+            title="New Drug"
+            size="lg"
+          >
+            <div>
               {formError && (
                 <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg mb-3">
                   {formError}
@@ -841,7 +857,7 @@ export default function DrugStock() {
                 </button>
               </div>
             </div>
-          )}
+          </Modal>
 
           <table className="w-full">
             <thead>

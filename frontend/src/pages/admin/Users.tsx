@@ -14,6 +14,7 @@ import {
 import api from "../../services/api";
 import { useAuthStore } from "../../store/auth.store";
 import Select from "../../components/ui/Select";
+import Modal from "../../components/ui/Modal";
 
 interface User {
   id: string;
@@ -345,21 +346,22 @@ export default function Users() {
     <div className="space-y-4">
       <div className="flex justify-end">
         <button
-          onClick={() => {
-            setShowForm(!showForm);
-            if (showForm) resetForm();
-          }}
+          onClick={() => setShowForm(true)}
           className="btn-primary flex items-center gap-2"
         >
           <UserPlus size={16} /> Add Staff
         </button>
       </div>
 
-      {showForm && (
-        <div className="card p-6 space-y-4">
-          <h3 className="font-bold text-gray-900">
-            Create New Staff & Allocate
-          </h3>
+      <Modal
+        open={showForm}
+        onClose={() => {
+          setShowForm(false);
+          resetForm();
+        }}
+        title="Create New Staff & Allocate"
+        size="xl"
+      >
           {error && (
             <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">
               {error}
@@ -715,8 +717,7 @@ export default function Users() {
               Cancel
             </button>
           </div>
-        </div>
-      )}
+      </Modal>
 
       {/* View Details Modal */}
       {viewTarget && (

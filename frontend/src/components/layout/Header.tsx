@@ -20,12 +20,16 @@ const TITLES: Record<string, string> = {
   "/admin/security": "Security Alerts",
   "/admin/relocated-households": "Relocated Households",
   "/pharmacy": "Pharmacy Dashboard",
-  "/pharmacy/receiving": "Stock Receiving",
-  "/pharmacy/dispense": "Dispensing",
   "/pharmacy/requests": "Patient Prescriptions",
   "/pharmacy/alerts": "Expiry Alerts",
   "/pharmacy/transactions": "Transaction Log",
   "/pharmacy/suppliers": "Suppliers",
+  "/pharmacy/inventory": "Drug Inventory",
+  "/pharmacy/analytics": "Pharmacy Analytics",
+  "/shop/dashboard": "Sales Dashboard",
+  "/shop/sell": "Sell",
+  "/shop/stock": "Drugs & Stock",
+  "/shop/history": "Sales History",
 };
 
 export default function Header() {

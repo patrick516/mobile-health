@@ -2,6 +2,28 @@ import prisma from "../../config/db.js";
 
 // ─── STOCK RECEIVING ─────────────────────────────────────────────────────────
 
+const whole = (v) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw Object.assign(new Error("Quantity must be a whole number above 0."), { status: 400 });
+  return n;
+};
+const money = (v) => {
+  const n = Number(v);
+  if (v === "" || v == null || !(n >= 0)) throw Object.assign(new Error("Enter a valid price."), { status: 400 });
+  return n;
+};
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+
+// A supplier is usable when it is global (facilityId null) or belongs to
+// the caller's own facility — never another hospital's.
+const assertSupplier = async (supplierId, user) => {
+  if (!supplierId) return;
+  const s = await prisma.drugSupplier.findFirst({ where: { id: supplierId, isActive: true } });
+  if (!s) throw fail("Supplier not found.", 404);
+  if (s.facilityId && s.facilityId !== user.facility?.id)
+    throw fail("That supplier belongs to another facility.", 403);
+};
+
 // GET /api/pharmacy/batches — list all batches for this facility
 export const getBatches = async (req, res, next) => {
   try {
@@ -32,7 +54,10 @@ export const getBatches = async (req, res, next) => {
   }
 };
 
-// POST /api/pharmacy/batches — receive new stock batch
+// POST /api/pharmacy/batches — receive stock for an existing product
+// (productId) or for a drug given by name (creates/updates the product so
+// every received batch is immediately sellable). Records batch + cost + IN
+// transaction in one go — the single stock-receiving endpoint.
 export const receiveBatch = async (req, res, next) => {
   try {
     const facilityId = req.user.facility?.id;
@@ -42,13 +67,17 @@ export const receiveBatch = async (req, res, next) => {
         .json({ success: false, message: "No facility assigned." });
 
     const {
+      productId,
       drugName,
       drugNameChichewa,
       category,
       unit,
+      sellingPrice,
+      reorderLevel,
       batchNumber,
       supplierId,
       quantityReceived,
+      costPrice,
       manufactureDate,
       expiryDate,
       minimumStock,
@@ -56,56 +85,118 @@ export const receiveBatch = async (req, res, next) => {
       notes,
     } = req.body;
 
-    if (
-      !drugName ||
-      !category ||
-      !unit ||
-      !batchNumber ||
-      !quantityReceived ||
-      !expiryDate
-    )
+    if (!batchNumber || !quantityReceived || !expiryDate)
       return res.status(400).json({
         success: false,
-        message:
-          "drugName, category, unit, batchNumber, quantityReceived and expiryDate are required.",
+        message: "batchNumber, quantityReceived and expiryDate are required.",
       });
+    const qty = whole(quantityReceived);
+    const expiry = new Date(expiryDate);
+    if (!(expiry > new Date()))
+      return res.status(400).json({
+        success: false,
+        message: "Expiry date must be in the future.",
+      });
+    const unitCost =
+      costPrice === undefined || costPrice === "" || costPrice == null
+        ? 0
+        : money(costPrice);
 
-    const batch = await prisma.drugBatch.create({
-      data: {
-        drugName,
-        drugNameChichewa: drugNameChichewa || null,
-        category,
-        unit,
-        batchNumber,
-        supplierId: supplierId || null,
-        quantityReceived: parseInt(quantityReceived),
-        quantityRemaining: parseInt(quantityReceived),
-        manufactureDate: manufactureDate ? new Date(manufactureDate) : null,
-        expiryDate: new Date(expiryDate),
-        receivedById: req.user.id,
-        facilityId,
-        minimumStock: parseInt(minimumStock) || 0,
-        reorderPoint: parseInt(reorderPoint) || 0,
-        notes: notes || null,
-      },
-    });
+    await assertSupplier(supplierId, req.user);
 
-    // Record IN transaction
-    await prisma.drugTransaction.create({
-      data: {
-        batchId: batch.id,
-        facilityId,
-        transactionType: "IN",
-        quantity: parseInt(quantityReceived),
-        quantityBefore: 0,
-        quantityAfter: parseInt(quantityReceived),
-        performedById: req.user.id,
-        notes: `Initial stock receipt — batch ${batchNumber}`,
-      },
+    // Resolve the product: either an existing one, or upsert by name.
+    let product;
+    if (productId) {
+      product = await prisma.pharmacyProduct.findFirst({
+        where: { id: productId, facilityId, isActive: true },
+      });
+      if (!product)
+        return res
+          .status(404)
+          .json({ success: false, message: "Drug not found." });
+    } else {
+      if (!drugName?.trim() || !category || !unit)
+        return res.status(400).json({
+          success: false,
+          message: "drugName, category and unit are required.",
+        });
+      const name = drugName.trim();
+      const existing = await prisma.pharmacyProduct.findFirst({
+        where: { facilityId, name: { equals: name, mode: "insensitive" } },
+      });
+      if (existing) {
+        product = await prisma.pharmacyProduct.update({
+          where: { id: existing.id },
+          data: {
+            ...(sellingPrice !== undefined && sellingPrice !== ""
+              ? { sellingPrice: money(sellingPrice) }
+              : {}),
+            ...(reorderLevel !== undefined && reorderLevel !== ""
+              ? { reorderLevel: parseInt(reorderLevel) || 0 }
+              : {}),
+          },
+        });
+      } else {
+        product = await prisma.pharmacyProduct.create({
+          data: {
+            facilityId,
+            name,
+            category,
+            unit,
+            sellingPrice:
+              sellingPrice !== undefined && sellingPrice !== ""
+                ? money(sellingPrice)
+                : 0,
+            reorderLevel: parseInt(reorderLevel) || 0,
+          },
+        });
+      }
+    }
+
+    const batch = await prisma.$transaction(async (db) => {
+      const b = await db.drugBatch.create({
+        data: {
+          drugName: product.name,
+          drugNameChichewa: drugNameChichewa || null,
+          category: product.category,
+          unit: product.unit,
+          batchNumber,
+          supplierId: supplierId || null,
+          quantityReceived: qty,
+          quantityRemaining: qty,
+          manufactureDate: manufactureDate ? new Date(manufactureDate) : null,
+          expiryDate: expiry,
+          receivedById: req.user.id,
+          facilityId,
+          minimumStock: parseInt(minimumStock) || 0,
+          reorderPoint: reorderPoint
+            ? parseInt(reorderPoint)
+            : product.reorderLevel,
+          notes: notes || null,
+        },
+      });
+      await db.batchCost.create({ data: { batchId: b.id, unitCost } });
+      await db.drugTransaction.create({
+        data: {
+          batchId: b.id,
+          facilityId,
+          transactionType: "IN",
+          quantity: qty,
+          quantityBefore: 0,
+          quantityAfter: qty,
+          performedById: req.user.id,
+          notes: `Stock received — batch ${batchNumber}`,
+        },
+      });
+      return b;
     });
 
     res.status(201).json({ success: true, data: batch });
   } catch (err) {
+    if (err.status)
+      return res
+        .status(err.status)
+        .json({ success: false, message: err.message });
     next(err);
   }
 };
@@ -631,23 +722,14 @@ export const getAlerts = async (req, res, next) => {
     const in90Days = new Date();
     in90Days.setDate(in90Days.getDate() + 90);
 
-    const [expiringBatches, lowStockBatches] = await Promise.all([
-      prisma.drugBatch.findMany({
-        where: {
-          facilityId,
-          status: "ACTIVE",
-          expiryDate: { lte: in90Days },
-        },
-        orderBy: { expiryDate: "asc" },
-      }),
-      prisma.drugBatch.findMany({
-        where: {
-          facilityId,
-          status: "ACTIVE",
-          quantityRemaining: { lte: prisma.drugBatch.fields.reorderPoint },
-        },
-      }),
-    ]);
+    const expiringBatches = await prisma.drugBatch.findMany({
+      where: {
+        facilityId,
+        status: "ACTIVE",
+        expiryDate: { lte: in90Days },
+      },
+      orderBy: { expiryDate: "asc" },
+    });
 
     // Low stock: quantity <= reorderPoint
     const lowStock = await prisma.$queryRaw`
@@ -908,11 +990,26 @@ export const getTransactions = async (req, res, next) => {
   }
 };
 
-// GET /api/pharmacy/suppliers — list suppliers
+// GET /api/pharmacy/suppliers — list suppliers visible to this user.
+// SUPER_ADMIN sees everything (and creates global ones); facility staff see
+// global suppliers plus their own facility's.
 export const getSuppliers = async (req, res, next) => {
   try {
+    const facilityId = req.user.facility?.id;
+    const isSuper = req.user.role === "SUPER_ADMIN";
     const suppliers = await prisma.drugSupplier.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        ...(isSuper
+          ? {}
+          : {
+              OR: [
+                { facilityId: null },
+                ...(facilityId ? [{ facilityId }] : []),
+              ],
+            }),
+      },
+      include: { facility: { select: { name: true } } },
       orderBy: { name: "asc" },
     });
     res.json({ success: true, data: suppliers });
@@ -921,23 +1018,55 @@ export const getSuppliers = async (req, res, next) => {
   }
 };
 
-// POST /api/pharmacy/suppliers — create supplier
+const SUPPLIER_TYPES = ["CMST", "NGO", "PRIVATE", "DONATION"];
+
+// POST /api/pharmacy/suppliers — create supplier.
+// SUPER_ADMIN → global (every facility sees it); anyone else → only their
+// own hospital/clinic.
 export const createSupplier = async (req, res, next) => {
   try {
     const { name, type, contactName, phone, email } = req.body;
-    if (!name || !type)
+    if (!name?.trim() || !type)
       return res
         .status(400)
         .json({ success: false, message: "name and type are required." });
+    if (!SUPPLIER_TYPES.includes(type))
+      return res
+        .status(400)
+        .json({ success: false, message: "Unknown supplier type." });
+
+    const isSuper = req.user.role === "SUPER_ADMIN";
+    const facilityId = isSuper ? null : req.user.facility?.id;
+    if (!isSuper && !facilityId)
+      return res
+        .status(403)
+        .json({ success: false, message: "No facility assigned." });
+
+    const clash = await prisma.drugSupplier.findFirst({
+      where: {
+        name: { equals: name.trim(), mode: "insensitive" },
+        facilityId,
+        isActive: true,
+      },
+    });
+    if (clash)
+      return res.status(409).json({
+        success: false,
+        message: isSuper
+          ? "That supplier already exists globally."
+          : "That supplier already exists for this facility.",
+      });
 
     const supplier = await prisma.drugSupplier.create({
       data: {
-        name,
+        name: name.trim(),
         type,
         contactName: contactName || null,
         phone: phone || null,
         email: email || null,
+        facilityId,
       },
+      include: { facility: { select: { name: true } } },
     });
     res.status(201).json({ success: true, data: supplier });
   } catch (err) {

@@ -16,7 +16,6 @@ import {
   Activity,
   Package,
   ClipboardList,
-  PackagePlus,
   BarChart3,
   AlertTriangle,
   History,
@@ -72,6 +71,15 @@ const NAV_GROUPS = [
     ],
   },
   {
+    title: "My Pharmacy",
+    items: [
+      { to: "/shop/dashboard", icon: BarChart3, label: "Sales Dashboard", roles: ["PHARMACIST", "ADMIN"] },
+      { to: "/shop/sell", icon: Tablets, label: "Sell", roles: ["PHARMACIST", "ADMIN"] },
+      { to: "/shop/stock", icon: Package, label: "Drugs & Stock", roles: ["PHARMACIST", "ADMIN"] },
+      { to: "/shop/history", icon: History, label: "Sales History", roles: ["PHARMACIST", "ADMIN"] },
+    ],
+  },
+  {
     title: "Pharmacy & Drugs",
     items: [
       {
@@ -91,12 +99,6 @@ const NAV_GROUPS = [
         icon: Package,
         label: "Drug Inventory",
         roles: ["PHARMACIST", "ADMIN", "DISTRICT_OFFICER", "NURSE"],
-      },
-      {
-        to: "/pharmacy/receiving",
-        icon: PackagePlus,
-        label: "Receive Stock",
-        roles: ["PHARMACIST", "ADMIN", "NURSE", "SUPER_ADMIN"],
       },
       {
         to: "/drugs",
@@ -239,7 +241,8 @@ export default function Sidebar() {
             if (isPharmacist) {
               if (item.to === "/") return false;
               // Pharmacist only sees the Pharmacy group
-              if (group.title !== "Pharmacy & Drugs") return false;
+              if (!["My Pharmacy", "Pharmacy & Drugs"].includes(group.title || "")) return false;
+              if (["/pharmacy", "/pharmacy/inventory", "/pharmacy/analytics"].includes(item.to)) return false;
             }
             return (
               item.roles.includes("ALL") ||
@@ -272,11 +275,7 @@ export default function Sidebar() {
                   }
                 >
                   <item.icon size={18} className="shrink-0" />
-                  <span className="truncate">
-                    {isPharmacist && item.to === "/pharmacy"
-                      ? "Dashboard"
-                      : item.label}
-                  </span>
+                  <span className="truncate">{item.label}</span>
 
                   {canSeePharmacy &&
                     item.to === "/pharmacy/requests" &&

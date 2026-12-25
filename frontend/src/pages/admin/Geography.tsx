@@ -5,6 +5,7 @@ import api from "../../services/api";
 import type { Region } from "../../types";
 import { useAuthStore } from "../../store/auth.store";
 import Select from "../../components/ui/Select";
+import Modal from "../../components/ui/Modal";
 
 export default function Geography() {
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin());
@@ -21,7 +22,13 @@ export default function Geography() {
     districtId: "",
   });
   const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  const close = () => {
+    setError("");
+    setOpen(false);
+  };
 
   const { data: tree } = useQuery<Region[]>({
     queryKey: ["geography-tree"],
@@ -104,6 +111,7 @@ export default function Geography() {
         districtId: "",
       });
       setError("");
+      setOpen(false);
     },
     onError: (err: any) => {
       setError(
@@ -115,7 +123,17 @@ export default function Geography() {
   const toggle = (id: string) => setExpanded((p) => ({ ...p, [id]: !p[id] }));
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <button
+          className="btn-primary flex items-center gap-2"
+          onClick={() => setOpen(true)}
+        >
+          <Plus size={16} /> Add Geographic Unit
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* ADMIN: only their own district's TAs and Zones */}
       {isAdmin && !isSuperAdmin && (
         <div className="card p-5">
@@ -234,8 +252,8 @@ export default function Geography() {
         </div>
       )}
       {/* Add Form */}
-      <div className="card p-5 space-y-4 h-fit">
-        <h2 className="font-bold text-gray-900">Add Geographic Unit</h2>
+      <Modal open={open} onClose={close} title="Add Geographic Unit" size="lg">
+        <div className="space-y-4">
 
         {isAdmin && user?.facility && (
           <div className="bg-teal-50 border border-teal-200 rounded-lg px-4 py-3 flex items-start gap-3">
@@ -428,6 +446,8 @@ export default function Geography() {
             </button>
           </>
         )}
+        </div>
+      </Modal>
       </div>
     </div>
   );

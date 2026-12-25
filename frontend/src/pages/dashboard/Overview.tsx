@@ -1,3 +1,4 @@
+import DropSelect from "../../components/shadcn/native-select";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
@@ -473,7 +474,7 @@ export default function Overview() {
         <div className="card p-4 flex items-center gap-3">
           <MapPin size={18} className="text-teal-700" />
           <span className="text-sm font-medium text-gray-700">Viewing:</span>
-          <select
+          <DropSelect
             className="input max-w-xs"
             value={taId}
             onChange={(e) => setTaId(e.target.value)}
@@ -484,7 +485,7 @@ export default function Overview() {
                 {t.name}
               </option>
             ))}
-          </select>
+          </DropSelect>
         </div>
       )}
 

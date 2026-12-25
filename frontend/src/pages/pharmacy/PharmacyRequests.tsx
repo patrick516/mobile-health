@@ -1,3 +1,4 @@
+import DropSelect from "../../components/shadcn/native-select";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -577,7 +578,7 @@ export default function PharmacyRequests() {
                     )}
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <select
+                        <DropSelect
                           className="input text-sm w-full"
                           value={chosen}
                           onChange={(e) =>
@@ -599,7 +600,7 @@ export default function PharmacyRequests() {
                               {name} — {s.total} {s.unit} in stock
                             </option>
                           ))}
-                        </select>
+                        </DropSelect>
                         <p className="text-xs text-gray-500 mt-1">
                           Requested: {item.quantityRequested}
                           {(item.quantityFulfilled || 0) > 0 &&

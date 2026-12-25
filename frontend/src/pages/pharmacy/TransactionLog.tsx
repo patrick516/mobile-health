@@ -1,3 +1,4 @@
+import DropSelect from "../../components/shadcn/native-select";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownCircle, ArrowUpCircle, RefreshCw } from "lucide-react";
@@ -71,7 +72,7 @@ export default function TransactionLog() {
           <label className="block text-xs font-semibold text-gray-600 mb-1">
             Type
           </label>
-          <select
+          <DropSelect
             className="input text-sm"
             value={type}
             onChange={(e) => setType(e.target.value)}
@@ -80,7 +81,7 @@ export default function TransactionLog() {
             <option value="IN">IN</option>
             <option value="OUT">OUT</option>
             <option value="ADJUSTMENT">ADJUSTMENT</option>
-          </select>
+          </DropSelect>
         </div>
         <div>
           <label className="block text-xs font-semibold text-gray-600 mb-1">

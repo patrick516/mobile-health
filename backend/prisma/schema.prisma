@@ -544,10 +544,13 @@ model DrugSupplier {
   contactName String?      @map("contact_name")
   phone       String?
   email       String?
+  // null = global (visible to every facility); set = only that facility
+  facilityId  String?      @map("facility_id")
   isActive    Boolean      @default(true) @map("is_active")
   createdAt   DateTime     @default(now()) @map("created_at")
 
-  batches DrugBatch[]
+  batches  DrugBatch[]
+  facility Facility?    @relation(fields: [facilityId], references: [id])
 
   @@map("drug_suppliers")
 }
@@ -683,6 +686,7 @@ model Facility {
   drugBatches      DrugBatch[]
   drugTransactions DrugTransaction[]
   pharmacyRequests PharmacyRequest[]
+  drugSuppliers    DrugSupplier[]
   tbCases          TbCase[]
 
   @@map("facilities")
@@ -1095,4 +1099,53 @@ model AuditLog {
   user User @relation(fields: [userId], references: [id])
 
   @@map("audit_log")
+}
+
+model PharmacyProduct {
+  id           String  @id @default(uuid())
+  facilityId   String  @map("facility_id")
+  name         String
+  category     String
+  unit         String
+  sellingPrice Decimal @map("selling_price") @db.Decimal(12, 2)
+  reorderLevel Int     @default(0) @map("reorder_level")
+  isActive     Boolean @default(true) @map("is_active")
+
+  @@unique([facilityId, name])
+  @@map("pharmacy_products")
+}
+
+model BatchCost {
+  batchId  String  @id @map("batch_id")
+  unitCost Decimal @map("unit_cost") @db.Decimal(12, 2)
+
+  @@map("batch_costs")
+}
+
+model Sale {
+  id            String     @id @default(uuid())
+  facilityId    String     @map("facility_id")
+  soldById      String     @map("sold_by_id")
+  customerName  String?    @map("customer_name")
+  customerPhone String?    @map("customer_phone")
+  paymentMethod String     @map("payment_method")
+  total         Decimal    @db.Decimal(12, 2)
+  createdAt     DateTime   @default(now()) @map("created_at")
+  items         SaleItem[]
+
+  @@index([facilityId, createdAt])
+  @@map("sales")
+}
+
+model SaleItem {
+  id          String  @id @default(uuid())
+  saleId      String  @map("sale_id")
+  batchId     String  @map("batch_id")
+  productName String  @map("product_name")
+  quantity    Int
+  unitPrice   Decimal @map("unit_price") @db.Decimal(12, 2)
+  unitCost    Decimal @map("unit_cost") @db.Decimal(12, 2)
+  sale        Sale    @relation(fields: [saleId], references: [id])
+
+  @@map("sale_items")
 }
