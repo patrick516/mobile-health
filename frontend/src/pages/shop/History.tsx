@@ -1,8 +1,9 @@
 import { useReport } from "./Filters";
+import PdfButton from "./PdfButton";
 import { mwk, err, card, btn } from "./shared";
 
 export default function History() {
-  const { data, error, bar } = useReport();
+  const { data, error, bar, filters } = useReport();
   const rows: any[] = data?.rows ?? [];
   const download = () => {
     const cell = (v: unknown) => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
@@ -19,7 +20,10 @@ export default function History() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold">Sales History</h1>
-        <button className={btn} disabled={!rows.length} onClick={download}>Export to Excel (CSV)</button>
+        <div className="flex flex-wrap gap-2">
+          <PdfButton data={data} filters={filters} />
+          <button className={btn} disabled={!rows.length} onClick={download}>Export to Excel (CSV)</button>
+        </div>
       </div>
       {bar}
       {error && <p className="text-red-600">{err(error)}</p>}

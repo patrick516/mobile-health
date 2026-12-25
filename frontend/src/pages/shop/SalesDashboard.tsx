@@ -1,11 +1,12 @@
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useReport } from "./Filters";
+import PdfButton from "./PdfButton";
 import { mwk, err, card } from "./shared";
 
 const short = (n: number) => Intl.NumberFormat("en", { notation: "compact" }).format(n);
 
 export default function SalesDashboard() {
-  const { data, error, bar } = useReport();
+  const { data, error, bar, filters } = useReport();
   const change = (key: string) => {
     const was = data.before[key];
     if (!data.from || was <= 0) return null;
@@ -27,7 +28,10 @@ export default function SalesDashboard() {
   );
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">Sales Dashboard</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold">Sales Dashboard</h1>
+        <PdfButton data={data} filters={filters} />
+      </div>
       {bar}
       {error && <p className="text-red-600">{err(error)}</p>}
       {data && <>

@@ -44,5 +44,5 @@ export function useReport() {
       </div>
     </div>
   );
-  return { ...query, bar };
+  return { ...query, bar, filters: f };
 }
